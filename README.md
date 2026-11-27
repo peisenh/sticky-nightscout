@@ -30,7 +30,24 @@ ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in betwe
 - A Nightscout site (tested with cgm-remote-monitor) and a token with the role `readable`
   (Admin Tools → Subjects → add subject → role `readable`)
 
-## Installation
+## Installing ESPHome
+
+Linux (Debian/Ubuntu) with pipx:
+```bash
+sudo apt install pipx
+pipx ensurepath
+sudo usermod -aG dialout "$USER"   # serial access for USB flashing; log out and in again
+pipx install esphome
+esphome version
+```
+Update later with `pipx upgrade esphome`. On Windows or macOS install Python 3 and run
+`pip install esphome`. Alternatively use the Docker image:
+```bash
+docker run --rm -it -v "$PWD":/config --device=/dev/ttyACM0 ghcr.io/esphome/esphome run sticky-nightscout.yaml
+```
+The first build downloads the ESP-IDF toolchain (about 1 GB) and takes a while.
+
+## Flashing
 
 1. Copy `secrets.yaml.example` to `secrets.yaml` and fill it in.
 2. Check the Nightscout endpoint with your token:
@@ -41,7 +58,6 @@ ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in betwe
    ```bash
    esphome run sticky-nightscout.yaml --device /dev/ttyACM0
    ```
-   On Linux your user needs to be in the `dialout` group.
 
 Later updates can be flashed over Wi-Fi during the 3-minute wake window (press OK first):
 ```bash
@@ -130,3 +146,7 @@ Nightscout-CGM-Anzeige für den Seeed reTerminal Sticky mit ESPHome: großer Wer
 Cloud-Dienst. Deep Sleep mit Weckung alle 5 Minuten. Einrichtung ohne Kabel: WLAN über den
 Access Point „Sticky-Setup“, Nightscout-URL und Token über die Weboberfläche (OK drücken, dann
 DOWN 3 s halten). Ausschalten: OK 5 s halten. **Kein Medizinprodukt, keine Alarme.**
+
+Installation unter Debian/Ubuntu: `sudo apt install pipx`, `pipx install esphome`, Benutzer in die
+Gruppe `dialout` aufnehmen (`sudo usermod -aG dialout "$USER"`, neu anmelden), `secrets.yaml.example`
+als `secrets.yaml` ausfüllen und `esphome run sticky-nightscout.yaml --device /dev/ttyACM0` ausführen.
