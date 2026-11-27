@@ -1,0 +1,132 @@
+# sticky-nightscout
+
+Nightscout CGM display for the **Seeed reTerminal Sticky** (3.97" e-paper, ESP32-S3) –
+ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in between**.
+
+![Display](docs/display.png)
+
+*Rendered preview of the 800 × 480 layout (on-device texts are German).*
+
+## Features
+
+- Large glucose value readable from across the room, trend arrow and 5-minute delta
+- 3-hour chart on a logarithmic 40–400 mg/dL scale with target lines at 70 / 180 mg/dL
+  (3.9 / 10.0 in mmol/L mode); values beyond the scale are marked with a triangle
+- mg/dL and mmol/L (taken from the Nightscout display units)
+- Reads directly from your Nightscout (`/pebble`, `/api/v1/entries`) with a read-only token
+- Deep sleep between updates; wakes every 5 minutes, aligned to the CGM upload for 5-minute CGMs
+- History kept in RTC memory: one small request per wake, full history only after a cold start or a gap
+- Wi-Fi is switched off before the e-paper refresh to save power
+- Stale-data warning ("KEINE AKTUELLEN DATEN") after 15 minutes without a new value,
+  the measurement time is always shown so a frozen image is recognisable
+- Battery warning based on cell voltage, battery percentage in the footer
+- Setup without a cable: Wi-Fi via captive portal, Nightscout URL and token via a small web UI
+- Power off with a long press
+
+## Requirements
+
+- Seeed reTerminal Sticky
+- [ESPHome](https://esphome.io) – tested with 2026.11.1
+- A Nightscout site (tested with cgm-remote-monitor) and a token with the role `readable`
+  (Admin Tools → Subjects → add subject → role `readable`)
+
+## Installation
+
+1. Copy `secrets.yaml.example` to `secrets.yaml` and fill it in.
+2. Check the Nightscout endpoint with your token:
+   ```bash
+   curl -s "https://<nightscout>/pebble?count=1&token=<token>" | python3 -m json.tool
+   ```
+3. Connect the Sticky via USB-C (data cable) and flash:
+   ```bash
+   esphome run sticky-nightscout.yaml --device /dev/ttyACM0
+   ```
+   On Linux your user needs to be in the `dialout` group.
+
+Later updates can be flashed over Wi-Fi during the 3-minute wake window (press OK first):
+```bash
+esphome upload sticky-nightscout.yaml --device <ip-of-the-sticky>
+```
+
+## Buttons
+
+| Action | Effect |
+|---|---|
+| Press **OK** | Wake up, refresh, stay awake for 3 minutes (OTA updates possible) |
+| Press **OK** while awake | Go back to sleep immediately |
+| Hold **OK** for 5 s | Power off (power on: press OK). On USB power it sleeps until OK is pressed |
+| Hold **DOWN** for 3 s (within the 3 minutes) | Setup mode |
+| Hold **DOWN** again for 3 s in setup | Change Wi-Fi (captive portal) |
+
+## Setup mode
+
+![Setup screens](docs/setup-screens.png)
+
+- **Wi-Fi connected:** the display shows the device address. Open it in a browser (login from
+  `secrets.yaml`) and enter the Nightscout URL and token.
+- **No Wi-Fi, or Wi-Fi change requested:** the Sticky opens the access point `Sticky-Setup`;
+  the captive portal lets you choose a network.
+- Setup ends with OK, with the "Fertig" button in the web UI, or after 10 minutes.
+
+Which values apply:
+
+- Nightscout URL and token entered in the web UI take precedence over `secrets.yaml` and survive
+  firmware updates. Do not change `max_length` of the text fields, otherwise the stored values are lost.
+- Wi-Fi credentials saved via the captive portal are used until a firmware with a changed
+  configuration is flashed; keep `secrets.yaml` up to date.
+
+The web UI is reachable whenever the Sticky is awake and online (a few seconds every 5 minutes),
+protected by digest authentication. The connection itself is plain HTTP.
+
+## Chart
+
+![Chart with extreme values](docs/chart-extremes.png)
+
+The chart covers the last 3 hours. After a cold start the history is loaded from Nightscout
+(up to 200 entries, thinned to ≥ 4.5 minute spacing, so 1-minute CGMs work as well). Gaps longer
+than 10 minutes are not connected.
+
+## Power
+
+- Wake cycle: about 8 seconds awake every 5 minutes (Wi-Fi ≈ 3.5 s, e-paper refresh ≈ 1.9 s).
+- Battery life: measurement in progress.
+- Note: the BQ27220 fuel gauge in the Sticky reports current and capacity in units of 0.1 mA / 0.1 mAh
+  (750 mAh cell reads as 7500). The firmware converts this in its log output.
+
+## Limitations
+
+- **Not a medical device.** No alarms – keep your CGM app's alarms enabled. Do not make treatment
+  decisions based on this display.
+- Every update is a full e-paper refresh (black flash). Partial refresh does not survive deep sleep
+  in the ESPHome driver.
+- HTTPS certificates are not verified (`verify_ssl: false`), so self-signed / private CAs work.
+- On-device texts are German.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `sticky-nightscout.yaml` | ESPHome configuration |
+| `ns_state.h` | State kept in RTC memory across deep sleep |
+| `secrets.yaml.example` | Template for `secrets.yaml` |
+
+## Credits
+
+Hardware data (pins, I²C addresses, power-hold pins) from Seeed Studio's documentation for the
+reTerminal Sticky. Display driver: ESPHome `epaper_spi` (`seeed-reterminal-sticky`).
+
+Not affiliated with Seeed Studio or the Nightscout Foundation. #WeAreNotWaiting
+
+## License
+
+MIT – see [LICENSE](LICENSE).
+
+---
+
+## Kurzfassung (Deutsch)
+
+Nightscout-CGM-Anzeige für den Seeed reTerminal Sticky mit ESPHome: großer Wert, Trendpfeil,
+5-Minuten-Delta und 3-Stunden-Kurve, direkt vom eigenen Nightscout, ohne Home Assistant und ohne
+Cloud-Dienst. Deep Sleep mit Weckung alle 5 Minuten. Einrichtung ohne Kabel: WLAN über den
+Access Point „Sticky-Setup“, Nightscout-URL und Token über die Weboberfläche (OK drücken, dann
+DOWN 3 s halten). Ausschalten: OK 5 s halten. **Kein Medizinprodukt, keine Alarme.**

@@ -1,0 +1,7 @@
+# Zugangsdaten
+secrets.yaml
+
+# ESPHome-Build
+.esphome/
+**/.pioenvs/
+**/.piolibdeps/
