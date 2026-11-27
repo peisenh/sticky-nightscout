@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- ESPHome firmware for the Seeed reTerminal Sticky showing Nightscout CGM data
-- Large value, trend arrow, 5-minute delta, 3-hour logarithmic chart (40–400 mg/dL)
-- Deep sleep with 5-minute wake cycle aligned to CGM uploads; history kept in RTC memory
-- Setup mode: Wi-Fi via captive portal, Nightscout URL and token via web UI
-- Stale-data and battery warnings, power off by long press
+- ESPHome firmware for the Seeed reTerminal Sticky showing Nightscout CGM data, no Home Assistant
+- Large value, trend arrow and delta normalised to 5 minutes (also correct for 1-minute CGMs)
+- 3-hour chart on a logarithmic 40–400 mg/dL scale with target lines at 70/180 mg/dL; out-of-range values marked
+- mg/dL and mmol/L, taken from the Nightscout display units
+- Deep sleep with 5-minute wake cycle aligned to CGM uploads; history kept in RTC memory,
+  backfilled from Nightscout after a cold start or a gap
+- Wi-Fi switched off before the e-paper refresh; DHCP lease cache and fast connect
+- Setup mode without cable: Wi-Fi via captive portal, Nightscout URL and token via web UI (digest auth)
+- Stale-data warning, battery warning by cell voltage, battery percentage in the footer
+- Power off by holding OK for 5 seconds
+- Display rotated 180° so the buttons are at the bottom
