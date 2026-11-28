@@ -18,6 +18,7 @@ RTC_DATA_ATTR static bool ns_mmol = false; // Nightscout zeigt mmol/L an
 
 // Status
 RTC_DATA_ATTR static uint32_t ns_fails = 0;  // fehlgeschlagene Abrufe in Folge
+RTC_DATA_ATTR static bool ns_wifi_fail = false;  // letzter Fehlschlag: kein WLAN
 RTC_DATA_ATTR static bool ns_stale_drawn = false;
 RTC_DATA_ATTR static bool ns_batt_low_drawn = false;
 RTC_DATA_ATTR static bool ns_ever_drawn = false;

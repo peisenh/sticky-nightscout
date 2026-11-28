@@ -288,6 +288,9 @@ globals:
   - id: ns_off
     type: bool
     initial_value: 'false'
+  - id: ns_booting       # Kaltstart: "Startet"-Bild bis zum ersten Abruf
+    type: bool
+    initial_value: 'false'
   - id: ns_setup
     type: bool
     initial_value: 'false'
@@ -301,8 +304,17 @@ script:
     mode: single
     then:
       - lambda: |-
-          id(ns_button_wake) = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
+          auto cause = esp_sleep_get_wakeup_cause();
+          id(ns_button_wake) = cause == ESP_SLEEP_WAKEUP_EXT1;
           if (id(ns_button_wake)) id(ns_redraw) = true;
+          // Kaltstart (Einschalten, Flashen, Reset): sofort zeigen, dass er läuft
+          id(ns_booting) = cause == ESP_SLEEP_WAKEUP_UNDEFINED;
+      - if:
+          condition:
+            lambda: return id(ns_booting);
+          then:
+            - component.update: epaper_display
+            - delay: 2500ms   # Refresh abschließen lassen; WLAN verbindet parallel
       - if:
           condition:
             lambda: return id(ns_button_wake);
@@ -387,6 +399,7 @@ script:
                           ns_ts = ts;
                           ns_now = now;
                           ns_fails = 0;
+                          ns_wifi_fail = false;
                           ns_stale_drawn = stale;
 
                           // fester 5-min-Takt; bei 5-min-CGM ca. 30 s nach dem erwarteten Upload,
@@ -463,6 +476,7 @@ script:
       - lambda: |-
           if (!id(ns_ok)) {
             ns_fails++;
+            ns_wifi_fail = !wifi::global_wifi_component->is_connected();
             id(ns_sleep_s) = 300;
             id(ns_fetch_ms) = millis();
             // geschätztes Alter: zuletzt bekanntes Alter + Fehlversuche * 5 min
@@ -484,6 +498,7 @@ script:
           condition:
             lambda: return id(ns_redraw);
           then:
+            - lambda: id(ns_booting) = false;
             - component.update: epaper_display
             - delay: 3s   # Panel-Refresh abwarten (gemessen: 1,9 s)
             - lambda: ns_ever_drawn = true;
@@ -604,6 +619,11 @@ display:
       auto INK = COLOR_OFF;
 
       // ------------------------------------------------ Ausgeschaltet
+      if (id(ns_booting)) {
+        it.print(400, 170, id(font_info), INK, TextAlign::CENTER, "Startet ...");
+        it.print(400, 250, id(font_setup), INK, TextAlign::CENTER, "Verbinde mit WLAN und Nightscout");
+        return;
+      }
       if (id(ns_off)) {
         it.print(400, 170, id(font_info), INK, TextAlign::CENTER, "Ausgeschaltet");
         it.print(400, 260, id(font_setup), INK, TextAlign::CENTER, "Einschalten: OK drücken");
@@ -634,7 +654,11 @@ display:
 
       // ------------------------------------------------ Wert, Trend, Delta
       if (ns_stale_drawn || ns_ts == 0) {
-        it.print(400, 130, id(font_info), INK, TextAlign::CENTER, "KEINE AKTUELLEN DATEN");
+        it.print(400, ns_wifi_fail ? 95 : 130, id(font_info), INK, TextAlign::CENTER, "KEINE AKTUELLEN DATEN");
+        if (ns_wifi_fail) {
+          it.print(400, 160, id(font_setup), INK, TextAlign::CENTER, "Kein WLAN erreichbar");
+          it.print(400, 205, id(font_setup), INK, TextAlign::CENTER, "Einrichtung: OK, dann DOWN 3 s halten");
+        }
       } else {
         const char *arrow =
             !strcmp(ns_dir, "DoubleUp")      ? "↑↑" :
@@ -700,7 +724,7 @@ display:
       if (ns_batt_low_drawn) {
         it.print(780, 460, id(font_info), INK, TextAlign::BOTTOM_RIGHT, "Akku laden");
       } else if (ns_fails > 0) {
-        it.print(780, 460, id(font_info), INK, TextAlign::BOTTOM_RIGHT, "Abruf gestört");
+        it.print(780, 460, id(font_info), INK, TextAlign::BOTTOM_RIGHT, ns_wifi_fail ? "Kein WLAN" : "Abruf gestört");
       } else {
         uint8_t reg = 0x2C, raw[2] = {0, 0};
         if (id(i2c_bus).write_readv(0x55, &reg, 1, raw, 2) == esphome::i2c::ERROR_OK)

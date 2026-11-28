@@ -16,5 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Wi-Fi switched off before the e-paper refresh; DHCP lease cache and fast connect
 - Setup mode without cable: Wi-Fi via captive portal, Nightscout URL and token via web UI (digest auth)
 - Stale-data warning, battery warning by cell voltage, battery percentage in the footer
+- Start screen after power-on; "no Wi-Fi" hint with setup instructions when offline
 - Power off by holding OK for 5 seconds
 - Display rotated 180° so the buttons are at the bottom
