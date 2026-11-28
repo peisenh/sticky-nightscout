@@ -18,4 +18,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Stale-data warning, battery warning by cell voltage, battery percentage in the footer
 - Start screen after power-on; "no Wi-Fi" hint with setup instructions when offline
 - Power off by holding OK for 5 seconds
+- HTTPS certificate verification enabled; optional private CA via `ca_certificate_path`
 - Display rotated 180° so the buttons are at the bottom

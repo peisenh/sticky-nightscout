@@ -117,7 +117,10 @@ than 10 minutes are not connected.
   decisions based on this display.
 - Every update is a full e-paper refresh (black flash). Partial refresh does not survive deep sleep
   in the ESPHome driver.
-- HTTPS certificates are not verified (`verify_ssl: false`), so self-signed / private CAs work.
+- HTTPS certificates are verified against the common public CAs (e.g. Let's Encrypt). For a server
+  with a private CA set `ca_certificate_path` under `http_request:` (then only that CA is trusted);
+  `verify_ssl: false` works for self-signed certificates but no longer protects token and values
+  against a spoofed server.
 - On-device texts are German.
 
 ## Files

@@ -263,7 +263,11 @@ deep_sleep:
     mode: ANY_LOW
 
 http_request:
-  verify_ssl: false      # eigene CA nicht im ESP-Zertifikatsbündel
+  verify_ssl: true       # Zertifikat prüfen gegen gängige CAs (u. a. Let's Encrypt)
+  # Eigener Server mit eigener CA: CA-Zertifikat (PEM) angeben – dann gilt nur diese CA:
+  # ca_certificate_path: my-ca.pem
+  # Notlösung für selbstsignierte Zertifikate: verify_ssl: false
+  # (dann sind Token und Werte nicht gegen einen vorgetäuschten Server geschützt)
   timeout: 10s
 
 globals:
