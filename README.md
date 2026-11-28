@@ -105,7 +105,9 @@ than 10 minutes are not connected.
 ## Power
 
 - Wake cycle: about 8 seconds awake every 5 minutes (Wi-Fi ≈ 3.5 s, e-paper refresh ≈ 1.9 s).
-- Battery life: measurement in progress.
+- Battery life: about **15 days** per charge – measured about 48 mAh/day over 20 hours with a
+  1-minute CGM and the 5-minute wake cycle (750 mAh cell). Pressing OK keeps the Sticky awake for
+  3 minutes and costs extra.
 - Note: the BQ27220 fuel gauge in the Sticky reports current and capacity in units of 0.1 mA / 0.1 mAh
   (750 mAh cell reads as 7500). The firmware converts this in its log output.
 
@@ -143,7 +145,7 @@ MIT – see [LICENSE](LICENSE).
 
 Nightscout-CGM-Anzeige für den Seeed reTerminal Sticky mit ESPHome: großer Wert, Trendpfeil,
 5-Minuten-Delta und 3-Stunden-Kurve, direkt vom eigenen Nightscout, ohne Home Assistant und ohne
-Cloud-Dienst. Deep Sleep mit Weckung alle 5 Minuten. Einrichtung ohne Kabel: WLAN über den
+Cloud-Dienst. Deep Sleep mit Weckung alle 5 Minuten, eine Akkuladung hält etwa 15 Tage. Einrichtung ohne Kabel: WLAN über den
 Access Point „Sticky-Setup“, Nightscout-URL und Token über die Weboberfläche (OK drücken, dann
 DOWN 3 s halten). Ausschalten: OK 5 s halten. **Kein Medizinprodukt, keine Alarme.**
 
