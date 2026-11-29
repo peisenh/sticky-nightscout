@@ -7,6 +7,10 @@ ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in betwe
 
 *Rendered preview of the 800 × 480 layout (shown with German texts).*
 
+![sticky-nightscout on the reTerminal Sticky](docs/photo.jpg)
+
+*The real device (German texts, firmware before the room temperature display).*
+
 ## Features
 
 - Large glucose value readable from across the room, trend arrow and 5-minute delta
