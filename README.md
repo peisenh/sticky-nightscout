@@ -10,7 +10,8 @@ ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in betwe
 ## Features
 
 - Large glucose value readable from across the room, trend arrow and 5-minute delta
-- 3-hour chart on a logarithmic 40–400 mg/dL scale with target lines at 70 / 180 mg/dL
+- 3-hour chart on a logarithmic 40–400 mg/dL scale: shaded target range 70–180 mg/dL and a bold
+  line, readable from a distance
   (3.9 / 10.0 in mmol/L mode); values beyond the scale are marked with a triangle
 - mg/dL and mmol/L (taken from the Nightscout display units)
 - Reads directly from your Nightscout (`/pebble`, `/api/v1/entries`) with a read-only token

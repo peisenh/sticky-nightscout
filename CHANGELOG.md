@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - ESPHome firmware for the Seeed reTerminal Sticky showing Nightscout CGM data, no Home Assistant
 - Large value, trend arrow and delta normalised to 5 minutes (also correct for 1-minute CGMs)
-- 3-hour chart on a logarithmic 40–400 mg/dL scale with target lines at 70/180 mg/dL; out-of-range values marked
+- 3-hour chart on a logarithmic 40–400 mg/dL scale with shaded target range 70–180 mg/dL and bold line; out-of-range values marked
 - mg/dL and mmol/L, taken from the Nightscout display units
 - Deep sleep with 5-minute wake cycle aligned to CGM uploads; history kept in RTC memory,
   backfilled from Nightscout after a cold start or a gap

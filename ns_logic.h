@@ -246,7 +246,8 @@ static inline const char *ns_trend_arrow(const char *dir) {
 }
 
 // Kurve der letzten 3 h, 40-400 mg/dL logarithmisch (wie die Log-Skala in Nightscout:
-// tiefe Werte gespreizt, hohe gestaucht); Werte außerhalb liegen am Rand und bekommen ein Dreieck
+// tiefe Werte gespreizt, hohe gestaucht), Zielbereich gerastert, Verlauf als dicke Linie;
+// Werte außerhalb liegen am Rand und bekommen ein Dreieck
 static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color ink) {
   using esphome::display::TextAlign;
   const int X0 = 64, X1 = 780, Y0 = 255, Y1 = 412;
@@ -257,30 +258,32 @@ static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color i
     return Y1 - (int) ((logf(mg) - LN_MIN) * (Y1 - Y0) / LN_SPAN);
   };
 
-  // Hilfslinien 70 / 180 mg/dL
-  const float lims[2] = {70.0f, 180.0f};
-  const char *labs_mg[2] = {"70", "180"};
-  const char *labs_mmol[2] = {"3.9", "10.0"};
-  for (int k = 0; k < 2; k++) {
-    int y = ym(lims[k]);
-    for (int x = X0; x < X1; x += 14) it.line(x, y, x + 6, y, ink);
-    it.print(20, y, ns_ctx.f_small, ink, TextAlign::CENTER_LEFT, ns_mmol ? labs_mmol[k] : labs_mg[k]);
-  }
-
   uint32_t t_end = (uint32_t) (ns_now / 1000);
   uint32_t t_start = t_end > 10800 ? t_end - 10800 : 0;
+  auto xm = [&](uint32_t t) -> int { return X0 + (int) ((uint64_t) (t - t_start) * (X1 - X0) / 10800); };
+
+  // Zielbereich 70-180 mg/dL als 25-%-Raster (wirkt auf Abstand hellgrau; das Display ist
+  // schwarzweiß). Ob die Linie im Band, darüber oder darunter liegt, ist so sofort zu sehen.
+  const int y_hi = ym(180.0f), y_lo = ym(70.0f);
+  for (int y = y_hi; y <= y_lo; y += 2)
+    for (int x = X0; x < X1; x += 2) it.draw_pixel_at(x, y, ink);
+  it.print(20, y_hi, ns_ctx.f_small, ink, TextAlign::CENTER_LEFT, ns_mmol ? "10.0" : "180");
+  it.print(20, y_lo, ns_ctx.f_small, ink, TextAlign::CENTER_LEFT, ns_mmol ? "3.9" : "70");
+
+  // Verlauf als dicke Linie (ca. 6 px)
   int px = -1, py = -1;
   uint32_t pt = 0;
   for (uint8_t i = 0; i < ns_hist_n; i++) {
     uint32_t t = ns_hist_t[i];
     if (t < t_start || t > t_end) continue;
     uint16_t mg = ns_hist_v[i];
-    int x = X0 + (int) ((uint64_t) (t - t_start) * (X1 - X0) / 10800);
+    int x = xm(t);
     int y = ym(mg);
     if (px >= 0 && t - pt <= 600) {  // Lücken > 10 min nicht verbinden
-      for (int d = -1; d <= 1; d++) it.line(px, py + d, x, y + d, ink);
+      for (int dx = -1; dx <= 1; dx++)
+        for (int dy = -2; dy <= 3; dy++) it.line(px + dx, py + dy, x + dx, y + dy, ink);
     } else {
-      it.filled_circle(x, y, 2, ink);
+      it.filled_circle(x, y, 3, ink);
     }
     if (mg > 400) it.filled_triangle(x - 6, Y0 + 10, x + 6, Y0 + 10, x, Y0 - 2, ink);
     if (mg < 40) it.filled_triangle(x - 6, Y1 - 10, x + 6, Y1 - 10, x, Y1 + 2, ink);
