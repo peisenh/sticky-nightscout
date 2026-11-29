@@ -393,7 +393,8 @@ static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color i
   }
 }
 
-// Room temperature and humidity (SHT40) at the top right, if enabled in the web UI
+// Room temperature and humidity (SHT40) at the top right, if enabled in the web UI.
+// y = 0: TOP aligns to the font's ascender, the digits start about 13 px lower.
 static inline void ns_draw_room(esphome::display::Display &it, esphome::Color ink) {
   using esphome::display::TextAlign;
   if (ns_ctx.show_room == nullptr || !ns_ctx.show_room->state || ns_ctx.room_temp == nullptr) return;
@@ -401,9 +402,9 @@ static inline void ns_draw_room(esphome::display::Display &it, esphome::Color in
   if (std::isnan(t)) return;
   float h = ns_ctx.room_hum ? ns_ctx.room_hum->state : NAN;
   if (std::isnan(h))
-    it.printf(780, 10, ns_ctx.f_setup, ink, TextAlign::TOP_RIGHT, "%.1f°", t);
+    it.printf(780, 0, ns_ctx.f_setup, ink, TextAlign::TOP_RIGHT, "%.1f°", t);
   else
-    it.printf(780, 10, ns_ctx.f_setup, ink, TextAlign::TOP_RIGHT, "%.1f°  %.0f%%", t, h);
+    it.printf(780, 0, ns_ctx.f_setup, ink, TextAlign::TOP_RIGHT, "%.1f°  %.0f%%", t, h);
 }
 
 static inline void ns_draw_setup(esphome::display::Display &it, esphome::Color ink) {
@@ -460,7 +461,7 @@ static inline void ns_draw(esphome::display::Display &it) {
     }
   } else {
     it.print(270, 130, ns_ctx.f_value, ink, TextAlign::CENTER, ns_sgv);
-    it.print(655, 100, ns_ctx.f_arrow, ink, TextAlign::CENTER, ns_trend_arrow(ns_dir));
+    it.print(655, 108, ns_ctx.f_arrow, ink, TextAlign::CENTER, ns_trend_arrow(ns_dir));
     it.print(655, 215, ns_ctx.f_delta, ink, TextAlign::CENTER, ns_delta);
   }
 
