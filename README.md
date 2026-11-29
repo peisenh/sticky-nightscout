@@ -80,8 +80,10 @@ esphome upload sticky-nightscout.yaml --device <ip-of-the-sticky>
 
 - **Wi-Fi connected:** the display shows the device address. Open it in a browser (login from
   `secrets.yaml`) and enter the Nightscout URL and token.
-- **No Wi-Fi, or Wi-Fi change requested:** the Sticky opens the access point `Sticky-Setup`;
-  the captive portal lets you choose a network.
+- **No Wi-Fi, or Wi-Fi change requested:** the Sticky opens the access point `Sticky-Setup`.
+  Choose the network at `http://192.168.4.1/wlan` (on most phones this page opens by itself);
+  Nightscout URL and token can be set at `http://192.168.4.1` as well. This also helps when the
+  target Wi-Fi isolates clients and the web UI is not reachable there.
 - Setup ends with OK, with the "Fertig" button in the web UI, or after 10 minutes.
 
 Which values apply:
@@ -127,8 +129,9 @@ than 10 minutes are not connected.
 
 | File | Purpose |
 |---|---|
-| `sticky-nightscout.yaml` | ESPHome configuration |
-| `ns_state.h` | State kept in RTC memory across deep sleep |
+| `sticky-nightscout.yaml` | ESPHome configuration (components, buttons, wake cycle) |
+| `ns_logic.h` | C++ logic: Nightscout parsing, history, battery, sleep timing, display layout |
+| `ns_state.h` | State: RTC memory (survives deep sleep) and per-wake flags |
 | `secrets.yaml.example` | Template for `secrets.yaml` |
 
 ## Credits
