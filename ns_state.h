@@ -1,31 +1,31 @@
 #pragma once
-// Zustand der Nightscout-Anzeige.
+// State of the Nightscout display.
 //
-// RTC_DATA_ATTR: liegt im RTC-Speicher und überlebt den Deep Sleep (kein Flash-Verschleiß).
-// Die Initialwerte gelten nur nach einem Kaltstart, nicht nach dem Aufwachen.
-// Die übrigen Variablen liegen im normalen RAM und gelten nur für einen Wachzyklus.
+// RTC_DATA_ATTR: kept in RTC memory and survives deep sleep (no flash wear).
+// Initial values only apply after a cold start, not after waking up.
+// The remaining variables live in normal RAM and are valid for one wake cycle only.
 #include <cstdint>
 #include <cstring>
 #include "esp_attr.h"
 #include "driver/gpio.h"
 
-// ---------------------------------------------------------------- RTC: letzter Wert
-RTC_DATA_ATTR static char ns_sgv[12] = "---";   // Wert, wie Nightscout ihn liefert
-RTC_DATA_ATTR static char ns_delta[12] = "";    // Delta über 5 min, mit Vorzeichen
-RTC_DATA_ATTR static char ns_dir[16] = "";      // Trend, z. B. "FortyFiveUp"
-RTC_DATA_ATTR static int64_t ns_ts = 0;         // Messzeitpunkt (ms, Unix)
-RTC_DATA_ATTR static int64_t ns_now = 0;        // Serverzeit beim letzten Abruf (ms, Unix)
-RTC_DATA_ATTR static bool ns_mmol = false;      // Nightscout zeigt mmol/L an
+// ---------------------------------------------------------------- RTC: last reading
+RTC_DATA_ATTR static char ns_sgv[12] = "---";   // value as delivered by Nightscout
+RTC_DATA_ATTR static char ns_delta[12] = "";    // delta over 5 minutes, with sign
+RTC_DATA_ATTR static char ns_dir[16] = "";      // trend, e.g. "FortyFiveUp"
+RTC_DATA_ATTR static int64_t ns_ts = 0;         // time of the reading (ms, Unix)
+RTC_DATA_ATTR static int64_t ns_now = 0;        // server time at the last fetch (ms, Unix)
+RTC_DATA_ATTR static bool ns_mmol = false;      // Nightscout displays mmol/L
 
-// ---------------------------------------------------------------- RTC: Status
-RTC_DATA_ATTR static uint32_t ns_fails = 0;           // fehlgeschlagene Abrufe in Folge
-RTC_DATA_ATTR static bool ns_wifi_fail = false;       // letzter Fehlschlag: kein WLAN
-RTC_DATA_ATTR static bool ns_stale_drawn = false;     // "keine aktuellen Daten" wird angezeigt
-RTC_DATA_ATTR static bool ns_batt_low_drawn = false;  // "Akku laden" wird angezeigt
-RTC_DATA_ATTR static bool ns_ever_drawn = false;      // seit dem Kaltstart schon gezeichnet
+// ---------------------------------------------------------------- RTC: status
+RTC_DATA_ATTR static uint32_t ns_fails = 0;           // consecutive failed fetches
+RTC_DATA_ATTR static bool ns_wifi_fail = false;       // last failure: no Wi-Fi
+RTC_DATA_ATTR static bool ns_stale_drawn = false;     // "no current data" is shown
+RTC_DATA_ATTR static bool ns_batt_low_drawn = false;  // "charge battery" is shown
+RTC_DATA_ATTR static bool ns_ever_drawn = false;      // drawn at least once since the cold start
 
-// ---------------------------------------------------------------- RTC: Verlauf für die Kurve
-// älteste zuerst, Werte in mg/dL, Zeit in Unix-Sekunden
+// ---------------------------------------------------------------- RTC: history for the chart
+// oldest first, values in mg/dL, time in Unix seconds
 #define NS_HIST 40
 RTC_DATA_ATTR static uint32_t ns_hist_t[NS_HIST];
 RTC_DATA_ATTR static uint16_t ns_hist_v[NS_HIST];
@@ -33,7 +33,7 @@ RTC_DATA_ATTR static uint8_t ns_hist_n = 0;
 
 static inline void ns_hist_push(uint32_t t, uint16_t mgdl) {
   if (ns_hist_n > 0 && ns_hist_t[ns_hist_n - 1] >= t)
-    return;  // schon vorhanden oder älter
+    return;  // already present or older
   if (ns_hist_n == NS_HIST) {
     memmove(ns_hist_t, ns_hist_t + 1, (NS_HIST - 1) * sizeof(ns_hist_t[0]));
     memmove(ns_hist_v, ns_hist_v + 1, (NS_HIST - 1) * sizeof(ns_hist_v[0]));
@@ -44,17 +44,17 @@ static inline void ns_hist_push(uint32_t t, uint16_t mgdl) {
   ns_hist_n++;
 }
 
-// ---------------------------------------------------------------- RAM: aktueller Wachzyklus
-static bool ns_ok = false;             // Abruf erfolgreich
-static bool ns_redraw = false;         // Display neu zeichnen
-static bool ns_need_backfill = false;  // Verlauf von Nightscout nachladen
-static uint32_t ns_sleep_s = 300;      // Schlafdauer ab Abruf
-static uint32_t ns_fetch_ms = 0;       // millis() beim Abruf
-static bool ns_button_wake = false;    // per OK-Taste geweckt
-static bool ns_booting = false;        // Kaltstart: "Startet"-Bild bis zum ersten Abruf
-static bool ns_off = false;            // wird ausgeschaltet
-static bool ns_setup = false;          // Einrichtung aktiv
-static bool ns_portal = false;         // Einrichtung: Access Point für WLAN-Wechsel
+// ---------------------------------------------------------------- RAM: current wake cycle
+static bool ns_ok = false;             // fetch succeeded
+static bool ns_redraw = false;         // redraw the display
+static bool ns_need_backfill = false;  // load the history from Nightscout
+static uint32_t ns_sleep_s = 300;      // sleep duration counted from the fetch
+static uint32_t ns_fetch_ms = 0;       // millis() at the fetch
+static bool ns_button_wake = false;    // woken by the OK button
+static bool ns_booting = false;        // cold start: "starting" screen until the first fetch
+static bool ns_off = false;            // powering off
+static bool ns_setup = false;          // setup mode active
+static bool ns_portal = false;         // setup: access point for changing Wi-Fi
 
-// Power-Hold (GPIO45) und Power-Lock (GPIO46), beide aktiv HIGH
+// Power hold (GPIO45) and power lock (GPIO46), both active HIGH
 static const gpio_num_t NS_POWER_PINS[] = {GPIO_NUM_45, GPIO_NUM_46};

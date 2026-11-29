@@ -1,6 +1,6 @@
 #pragma once
-// Logik der Nightscout-Anzeige: Abruf auswerten, Verlauf, Akku, Schlafdauer, Bildaufbau.
-// Die YAML-Konfiguration ruft diese Funktionen aus ihren Lambdas auf.
+// Logic of the Nightscout display: parsing, history, battery, sleep timing, display texts, drawing.
+// The YAML configuration calls these functions from its lambdas.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -10,20 +10,22 @@
 #include "esphome.h"
 #include "ns_state.h"
 
-// Verweise auf ESPHome-Komponenten; in on_boot aus der YAML gesetzt (ns_ctx_init)
+// References to ESPHome components; set from the YAML in on_boot
 struct NsContext {
   esphome::i2c::I2CBus *i2c{nullptr};
   esphome::font::Font *f_value{nullptr}, *f_arrow{nullptr}, *f_delta{nullptr};
   esphome::font::Font *f_info{nullptr}, *f_setup{nullptr}, *f_small{nullptr};
   esphome::text::Text *url{nullptr}, *token{nullptr};
   esphome::text_sensor::TextSensor *ip{nullptr}, *ssid{nullptr};
+  esphome::select::Select *lang{nullptr};  // options: 0 = Deutsch, 1 = English
+  esphome::select::Select *tz{nullptr};    // options: names in NS_TIMEZONES
   const char *ap_password{""};
 };
 static NsContext ns_ctx;
 
 // ================================================================ Hardware
 
-// Power-Pins nach dem Aufwachen: Hold erst lösen, wenn die Pins wieder aktiv HIGH sind
+// Power pins after waking up: release the hold only once the pins are driven HIGH again
 static inline void ns_power_pins_after_wake() {
   for (auto p : NS_POWER_PINS) {
     gpio_set_direction(p, GPIO_MODE_OUTPUT);
@@ -33,8 +35,8 @@ static inline void ns_power_pins_after_wake() {
   gpio_deep_sleep_hold_dis();
 }
 
-// Vor dem Deep Sleep: Power-Pins HIGH halten (wie im Seeed-Beispiel),
-// Pull-up der OK-Taste (Weckquelle, aktiv LOW) im Schlaf erhalten
+// Before deep sleep: hold the power pins HIGH (as in Seeed's example) and keep the
+// pull-up of the OK button (wake-up source, active LOW) during sleep
 static inline void ns_power_pins_before_sleep() {
   for (auto p : NS_POWER_PINS) {
     gpio_set_level(p, 1);
@@ -46,8 +48,8 @@ static inline void ns_power_pins_before_sleep() {
   esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
 }
 
-// 16-Bit-Register des Akku-Chips BQ27220 (I2C 0x55) lesen; -1 bei Fehler.
-// Der Chip im Sticky zählt Strom und Kapazität in 0,1 mA / 0,1 mAh.
+// Read a 16-bit register of the BQ27220 fuel gauge (I2C 0x55); -1 on error.
+// The gauge in the Sticky counts current and capacity in units of 0.1 mA / 0.1 mAh.
 static inline int ns_bq_read(uint8_t reg) {
   if (ns_ctx.i2c == nullptr) return -1;
   uint8_t raw[2] = {0, 0};
@@ -55,18 +57,18 @@ static inline int ns_bq_read(uint8_t reg) {
   return raw[0] | (raw[1] << 8);
 }
 
-// ================================================================ Wachzyklus
+// ================================================================ wake cycle
 
-// Anfang eines Zyklus: Weckgrund auswerten
+// Start of a cycle: evaluate the wake-up cause
 static inline void ns_cycle_begin() {
   auto cause = esp_sleep_get_wakeup_cause();
   ns_button_wake = cause == ESP_SLEEP_WAKEUP_EXT1;
   if (ns_button_wake) ns_redraw = true;
-  // Kaltstart (Einschalten, Flashen, Reset): sofort zeigen, dass er läuft
+  // Cold start (power-on, flashing, reset): show right away that it is running
   ns_booting = cause == ESP_SLEEP_WAKEUP_UNDEFINED;
 }
 
-// Nightscout-Adresse mit Pfad und Token
+// Nightscout address with path and token
 static inline std::string ns_url_for(const char *path_and_query) {
   std::string base = ns_ctx.url ? ns_ctx.url->state : "";
   while (!base.empty() && base.back() == '/') base.pop_back();
@@ -74,15 +76,15 @@ static inline std::string ns_url_for(const char *path_and_query) {
   return base + path_and_query + "&token=" + token;
 }
 
-// Neue Nightscout-URL oder neuer Token in der Einrichtung: Verlauf verwerfen
+// New Nightscout URL or token in setup mode: discard the history
 static inline void ns_settings_changed() {
-  if (!ns_setup) return;  // nicht beim Wiederherstellen der Werte beim Start
+  if (!ns_setup) return;  // not when the saved values are restored at boot
   ns_hist_n = 0;
   ns_ts = 0;
   ns_ever_drawn = false;
 }
 
-// JSON-Wert als Text kopieren; sgv kommt als String, bgdelta je nach Version als Zahl oder String
+// Copy a JSON value as text; sgv comes as a string, bgdelta as a number or string depending on the version
 static inline void ns_copy_value(char *dst, size_t n, JsonVariant v, bool sign) {
   if (v.is<const char *>()) {
     const char *s = v.as<const char *>();
@@ -95,13 +97,13 @@ static inline void ns_copy_value(char *dst, size_t n, JsonVariant v, bool sign) 
   }
 }
 
-// Wert in mg/dL; mmol/L erkennt man an kleinen Werten
+// Value in mg/dL; mmol/L is recognised by small values
 static inline float ns_to_mgdl(JsonVariant sv) {
   float v = sv.is<const char *>() ? atof(sv.as<const char *>()) : sv.as<float>();
   return (v > 0 && v < 35) ? v * 18.0182f : v;
 }
 
-// Antwort von /pebble?count=8 auswerten
+// Parse the response of /pebble?count=8
 static inline void ns_parse_pebble(int status, const std::string &body) {
   if (status != 200) return;
   esphome::json::parse_json(body, [](JsonObject root) -> bool {
@@ -123,8 +125,8 @@ static inline void ns_parse_pebble(int status, const std::string &body) {
     float mg0 = ns_to_mgdl(b["sgv"]);
     uint16_t mgdl = (uint16_t) (mg0 + 0.5f);
 
-    // Delta auf 5 min bezogen (CGM liefert evtl. jede Minute; bgdelta wäre dann
-    // die 1-min-Änderung): Wert 4-8 min zurück suchen und auf 5 min umrechnen
+    // Delta normalised to 5 minutes (a CGM may deliver every minute, bgdelta would then be the
+    // 1-minute change): find the value 4-8 minutes back and scale to 5 minutes
     bool have_delta = false;
     JsonArray bgs = root["bgs"];
     for (size_t i = 1; i < bgs.size(); i++) {
@@ -141,7 +143,7 @@ static inline void ns_parse_pebble(int status, const std::string &body) {
     }
     if (!have_delta) ns_copy_value(ns_delta, sizeof(ns_delta), b["bgdelta"], true);
 
-    // Verlauf: neuen Wert anhängen; nach Kaltstart oder Lücke nachladen
+    // History: append the new value; reload after a cold start or a gap
     uint32_t ts_s = (uint32_t) (ts / 1000);
     if (ns_hist_n == 0 || ts_s - ns_hist_t[ns_hist_n - 1] > 600) ns_need_backfill = true;
     if (mgdl > 0) ns_hist_push(ts_s, mgdl);
@@ -152,8 +154,8 @@ static inline void ns_parse_pebble(int status, const std::string &body) {
     ns_wifi_fail = false;
     ns_stale_drawn = stale;
 
-    // fester 5-min-Takt; bei 5-min-CGM ca. 30 s nach dem erwarteten Upload,
-    // bei 1-min-CGM einfach alle ~5 min
+    // fixed 5-minute cycle; with a 5-minute CGM about 30 s after the expected upload,
+    // with a 1-minute CGM simply every ~5 minutes
     int64_t wait = (ts + 330000LL - now) / 1000;
     if (wait < 30 || wait > 330) wait = 300;
     ns_sleep_s = (uint32_t) wait;
@@ -163,8 +165,8 @@ static inline void ns_parse_pebble(int status, const std::string &body) {
   });
 }
 
-// Antwort von /api/v1/entries/sgv.json?count=200 auswerten (neueste zuerst):
-// auf >= 4,5 min Abstand ausdünnen (passt zum 5-min-Takt), höchstens 3 h zurück
+// Parse the response of /api/v1/entries/sgv.json?count=200 (newest first):
+// thin out to >= 4.5 minute spacing (matches the 5-minute cycle), at most 3 hours back
 static inline void ns_parse_history(int status, const std::string &body) {
   if (status != 200) return;
   JsonDocument doc = esphome::json::parse_json(body);
@@ -193,7 +195,7 @@ static inline void ns_parse_history(int status, const std::string &body) {
   ns_redraw = true;
 }
 
-// Akku-Warnung über die Zellspannung (Hysterese 3550/3700 mV) und Log-Zeile
+// Battery warning by cell voltage (hysteresis 3550/3700 mV) and log line
 static inline void ns_check_battery() {
   int mv = ns_bq_read(0x08);
   if (mv > 2500) {
@@ -205,18 +207,18 @@ static inline void ns_check_battery() {
   }
   int cur = ns_bq_read(0x0C), rem = ns_bq_read(0x10);
   if (cur >= 0 && rem >= 0)
-    ESP_LOGI("akku", "Spannung %d mV, Strom %.1f mA, Restkapazitaet %.1f mAh, Ladestand %d %%",
+    ESP_LOGI("battery", "%d mV, %.1f mA, %.1f mAh remaining, %d %% charge",
              mv, (int16_t) cur / 10.0f, rem / 10.0f, ns_bq_read(0x2C));
 }
 
-// Abruf fehlgeschlagen: zählen und ggf. auf "keine aktuellen Daten" umschalten
+// Fetch failed: count it and switch to "no current data" if needed
 static inline void ns_handle_failure() {
   if (ns_ok) return;
   ns_fails++;
   ns_wifi_fail = !esphome::wifi::global_wifi_component->is_connected();
   ns_sleep_s = 300;
   ns_fetch_ms = (esphome::millis)();
-  // geschätztes Alter: zuletzt bekanntes Alter + Fehlversuche * 5 min
+  // estimated age: last known age + failed attempts * 5 minutes
   int64_t age_s = (ns_now - ns_ts) / 1000 + (int64_t) ns_fails * 300;
   if ((ns_ts == 0 || age_s > 15 * 60) && !ns_stale_drawn) {
     ns_stale_drawn = true;
@@ -225,14 +227,110 @@ static inline void ns_handle_failure() {
   if (!ns_ever_drawn) ns_redraw = true;
 }
 
-// Schlafdauer bis zum nächsten Abruf, gerechnet ab dem letzten Abruf
+// Sleep duration until the next fetch, counted from the last fetch
 static inline uint32_t ns_sleep_ms() {
   uint32_t el = ((esphome::millis)() - ns_fetch_ms) / 1000;
   uint32_t s = ns_sleep_s > el + 30 ? ns_sleep_s - el : 30;
   return s * 1000;
 }
 
-// ================================================================ Bildaufbau (800 x 480)
+// ================================================================ time zone
+
+// Time zones offered in the web UI, pre-parsed like ESPHome does at compile time (ESPHome has no
+// POSIX TZ parser on the device). Generated from tzdata; the POSIX string is shown as a comment.
+// To add a zone: add a line here and the same name to the options of the "Time zone" select.
+struct NsTimezone {
+  const char *name;
+  esphome::time::ParsedTimezone tz;
+};
+using NsRule = esphome::time::DSTRuleType;
+static const NsTimezone NS_TIMEZONES[] = {
+    {"UTC", {0, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // UTC0
+    {"Europe/London", {0, -3600, {3600, 0, NsRule::MONTH_WEEK_DAY, 3, 5, 0}, {7200, 0, NsRule::MONTH_WEEK_DAY, 10, 5, 0}}},  // GMT0BST,M3.5.0/1,M10.5.0
+    {"Europe/Berlin", {-3600, -7200, {7200, 0, NsRule::MONTH_WEEK_DAY, 3, 5, 0}, {10800, 0, NsRule::MONTH_WEEK_DAY, 10, 5, 0}}},  // CET-1CEST,M3.5.0,M10.5.0/3
+    {"Europe/Helsinki", {-7200, -10800, {10800, 0, NsRule::MONTH_WEEK_DAY, 3, 5, 0}, {14400, 0, NsRule::MONTH_WEEK_DAY, 10, 5, 0}}},  // EET-2EEST,M3.5.0/3,M10.5.0/4
+    {"Europe/Istanbul", {-10800, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // <+03>-3
+    {"Europe/Moscow", {-10800, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // MSK-3
+    {"Asia/Dubai", {-14400, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // <+04>-4
+    {"Asia/Kolkata", {-19800, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // IST-5:30
+    {"Asia/Bangkok", {-25200, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // <+07>-7
+    {"Asia/Shanghai", {-28800, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // CST-8
+    {"Asia/Tokyo", {-32400, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // JST-9
+    {"Australia/Perth", {-28800, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // AWST-8
+    {"Australia/Adelaide", {-34200, -37800, {7200, 0, NsRule::MONTH_WEEK_DAY, 10, 1, 0}, {10800, 0, NsRule::MONTH_WEEK_DAY, 4, 1, 0}}},  // ACST-9:30ACDT,M10.1.0,M4.1.0/3
+    {"Australia/Brisbane", {-36000, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // AEST-10
+    {"Australia/Sydney", {-36000, -39600, {7200, 0, NsRule::MONTH_WEEK_DAY, 10, 1, 0}, {10800, 0, NsRule::MONTH_WEEK_DAY, 4, 1, 0}}},  // AEST-10AEDT,M10.1.0,M4.1.0/3
+    {"Pacific/Auckland", {-43200, -46800, {7200, 0, NsRule::MONTH_WEEK_DAY, 9, 5, 0}, {10800, 0, NsRule::MONTH_WEEK_DAY, 4, 1, 0}}},  // NZST-12NZDT,M9.5.0,M4.1.0/3
+    {"Africa/Johannesburg", {-7200, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // SAST-2
+    {"America/Sao_Paulo", {10800, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // <-03>3
+    {"America/Halifax", {14400, 10800, {7200, 0, NsRule::MONTH_WEEK_DAY, 3, 2, 0}, {7200, 0, NsRule::MONTH_WEEK_DAY, 11, 1, 0}}},  // AST4ADT,M3.2.0,M11.1.0
+    {"America/New_York", {18000, 14400, {7200, 0, NsRule::MONTH_WEEK_DAY, 3, 2, 0}, {7200, 0, NsRule::MONTH_WEEK_DAY, 11, 1, 0}}},  // EST5EDT,M3.2.0,M11.1.0
+    {"America/Chicago", {21600, 18000, {7200, 0, NsRule::MONTH_WEEK_DAY, 3, 2, 0}, {7200, 0, NsRule::MONTH_WEEK_DAY, 11, 1, 0}}},  // CST6CDT,M3.2.0,M11.1.0
+    {"America/Denver", {25200, 21600, {7200, 0, NsRule::MONTH_WEEK_DAY, 3, 2, 0}, {7200, 0, NsRule::MONTH_WEEK_DAY, 11, 1, 0}}},  // MST7MDT,M3.2.0,M11.1.0
+    {"America/Phoenix", {25200, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // MST7
+    {"America/Los_Angeles", {28800, 25200, {7200, 0, NsRule::MONTH_WEEK_DAY, 3, 2, 0}, {7200, 0, NsRule::MONTH_WEEK_DAY, 11, 1, 0}}},  // PST8PDT,M3.2.0,M11.1.0
+    {"America/Anchorage", {32400, 28800, {7200, 0, NsRule::MONTH_WEEK_DAY, 3, 2, 0}, {7200, 0, NsRule::MONTH_WEEK_DAY, 11, 1, 0}}},  // AKST9AKDT,M3.2.0,M11.1.0
+    {"Pacific/Honolulu", {36000, 0, {0, 0, NsRule::NONE, 0, 0, 0}, {0, 0, NsRule::NONE, 0, 0, 0}}},  // HST10
+};
+
+// Apply the time zone selected in the web UI; unknown names keep the compiled-in zone
+static inline void ns_apply_timezone() {
+  if (ns_ctx.tz == nullptr) return;
+  auto cur = ns_ctx.tz->current_option();
+  for (const auto &z : NS_TIMEZONES) {
+    if (cur == z.name) {
+      esphome::time::set_global_tz(z.tz);
+      return;
+    }
+  }
+}
+
+// ================================================================ display texts
+
+// All texts shown on the display. To add a language: add an instance here, add the option
+// to the "Language" select in the YAML (same order) and add its special characters to the
+// glyph lists of font_info and font_setup.
+struct NsTexts {
+  const char *starting, *connecting;
+  const char *off, *power_on_hint;
+  const char *no_data, *no_wifi_reachable, *setup_hint;
+  const char *reading_fmt, *battery_fmt, *battery_low, *no_wifi, *fetch_failed;
+  const char *setup_title, *setup_join_fmt, *setup_open, *setup_enter, *setup_change_wifi, *setup_done;
+  const char *wifi_title, *wifi_connect, *wifi_password_fmt, *wifi_choose, *wifi_nightscout;
+};
+
+static const NsTexts NS_TEXTS_DE = {
+    "Startet ...", "Verbinde mit WLAN und Nightscout",
+    "Ausgeschaltet", "Einschalten: OK drücken",
+    "KEINE AKTUELLEN DATEN", "Kein WLAN erreichbar", "Einrichtung: OK, dann DOWN 3 s halten",
+    "Messung %s", "Akku %d%%", "Akku laden", "Kein WLAN", "Abruf gestört",
+    "Einrichtung", "1. Handy ins WLAN \"%s\"", "2. Im Browser öffnen:", "3. Nightscout-URL und Token eintragen",
+    "WLAN ändern: DOWN 3 s halten", "Fertig: OK drücken (sonst nach 10 min)",
+    "WLAN einrichten", "1. Mit WLAN \"Sticky-Setup\" verbinden", "   Passwort: %s",
+    "2. WLAN wählen (öffnet sich oft von selbst):", "3. Nightscout-URL und Token (optional):",
+};
+
+static const NsTexts NS_TEXTS_EN = {
+    "Starting ...", "Connecting to Wi-Fi and Nightscout",
+    "Switched off", "Switch on: press OK",
+    "NO CURRENT DATA", "No Wi-Fi reachable", "Setup: press OK, then hold DOWN 3 s",
+    "Reading %s", "Battery %d%%", "Charge battery", "No Wi-Fi", "Fetch failed",
+    "Setup", "1. Join Wi-Fi \"%s\" with your phone", "2. Open in a browser:", "3. Enter Nightscout URL and token",
+    "Change Wi-Fi: hold DOWN 3 s", "Done: press OK (or wait 10 min)",
+    "Wi-Fi setup", "1. Connect to Wi-Fi \"Sticky-Setup\"", "   Password: %s",
+    "2. Choose Wi-Fi (often opens by itself):", "3. Nightscout URL and token (optional):",
+};
+
+// Texts for the language selected in the web UI (default German if not set)
+static inline const NsTexts &ns_texts() {
+  if (ns_ctx.lang != nullptr) {
+    auto idx = ns_ctx.lang->active_index();
+    if (idx.has_value() && *idx == 1) return NS_TEXTS_EN;
+  }
+  return NS_TEXTS_DE;
+}
+
+// ================================================================ drawing (800 x 480)
 
 static inline const char *ns_trend_arrow(const char *dir) {
   if (!strcmp(dir, "DoubleUp")) return "↑↑";
@@ -245,9 +343,9 @@ static inline const char *ns_trend_arrow(const char *dir) {
   return "?";
 }
 
-// Kurve der letzten 3 h, 40-400 mg/dL logarithmisch (wie die Log-Skala in Nightscout:
-// tiefe Werte gespreizt, hohe gestaucht), Zielbereich gerastert, Verlauf als dicke Linie;
-// Werte außerhalb liegen am Rand und bekommen ein Dreieck
+// Chart of the last 3 hours, 40-400 mg/dL logarithmic (like Nightscout's log scale: low values
+// spread, high values compressed), dithered target range, bold line; values outside the scale
+// sit at the edge and get a triangle
 static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color ink) {
   using esphome::display::TextAlign;
   const int X0 = 64, X1 = 780, Y0 = 255, Y1 = 412;
@@ -262,15 +360,15 @@ static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color i
   uint32_t t_start = t_end > 10800 ? t_end - 10800 : 0;
   auto xm = [&](uint32_t t) -> int { return X0 + (int) ((uint64_t) (t - t_start) * (X1 - X0) / 10800); };
 
-  // Zielbereich 70-180 mg/dL als 25-%-Raster (wirkt auf Abstand hellgrau; das Display ist
-  // schwarzweiß). Ob die Linie im Band, darüber oder darunter liegt, ist so sofort zu sehen.
+  // Target range 70-180 mg/dL as a 25 % dither (looks light grey from a distance; the display is
+  // black and white). Whether the line is inside, above or below the band is visible at a glance.
   const int y_hi = ym(180.0f), y_lo = ym(70.0f);
   for (int y = y_hi; y <= y_lo; y += 2)
     for (int x = X0; x < X1; x += 2) it.draw_pixel_at(x, y, ink);
   it.print(20, y_hi, ns_ctx.f_small, ink, TextAlign::CENTER_LEFT, ns_mmol ? "10.0" : "180");
   it.print(20, y_lo, ns_ctx.f_small, ink, TextAlign::CENTER_LEFT, ns_mmol ? "3.9" : "70");
 
-  // Verlauf als dicke Linie (ca. 6 px)
+  // History as a bold line (about 6 px)
   int px = -1, py = -1;
   uint32_t pt = 0;
   for (uint8_t i = 0; i < ns_hist_n; i++) {
@@ -279,7 +377,7 @@ static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color i
     uint16_t mg = ns_hist_v[i];
     int x = xm(t);
     int y = ym(mg);
-    if (px >= 0 && t - pt <= 600) {  // Lücken > 10 min nicht verbinden
+    if (px >= 0 && t - pt <= 600) {  // do not connect gaps > 10 minutes
       for (int dx = -1; dx <= 1; dx++)
         for (int dy = -2; dy <= 3; dy++) it.line(px + dx, py + dy, x + dx, y + dy, ink);
     } else {
@@ -295,24 +393,25 @@ static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color i
 
 static inline void ns_draw_setup(esphome::display::Display &it, esphome::Color ink) {
   using esphome::display::TextAlign;
+  const NsTexts &T = ns_texts();
   bool connected = esphome::wifi::global_wifi_component->is_connected();
   if (connected && !ns_portal) {
-    it.print(400, 15, ns_ctx.f_info, ink, TextAlign::TOP_CENTER, "Einrichtung");
-    it.printf(30, 95, ns_ctx.f_setup, ink, "1. Handy ins WLAN \"%s\"", ns_ctx.ssid ? ns_ctx.ssid->state.c_str() : "");
-    it.print(30, 145, ns_ctx.f_setup, ink, "2. Im Browser öffnen:");
+    it.print(400, 15, ns_ctx.f_info, ink, TextAlign::TOP_CENTER, T.setup_title);
+    it.printf(30, 95, ns_ctx.f_setup, ink, T.setup_join_fmt, ns_ctx.ssid ? ns_ctx.ssid->state.c_str() : "");
+    it.print(30, 145, ns_ctx.f_setup, ink, T.setup_open);
     it.printf(60, 190, ns_ctx.f_info, ink, "http://%s", ns_ctx.ip ? ns_ctx.ip->state.c_str() : "");
-    it.print(30, 255, ns_ctx.f_setup, ink, "3. Nightscout-URL und Token eintragen");
-    it.print(30, 330, ns_ctx.f_setup, ink, "WLAN ändern: DOWN 3 s halten");
-    it.print(30, 375, ns_ctx.f_setup, ink, "Fertig: OK drücken (sonst nach 10 min)");
+    it.print(30, 255, ns_ctx.f_setup, ink, T.setup_enter);
+    it.print(30, 330, ns_ctx.f_setup, ink, T.setup_change_wifi);
+    it.print(30, 375, ns_ctx.f_setup, ink, T.setup_done);
   } else {
-    // Im Access Point: "/" ist die Weboberfläche (Nightscout), jede andere Adresse
-    // die WLAN-Seite des Captive Portals
-    it.print(400, 15, ns_ctx.f_info, ink, TextAlign::TOP_CENTER, "WLAN einrichten");
-    it.print(30, 90, ns_ctx.f_setup, ink, "1. Mit WLAN \"Sticky-Setup\" verbinden");
-    it.printf(30, 132, ns_ctx.f_setup, ink, "   Passwort: %s", ns_ctx.ap_password);
-    it.print(30, 185, ns_ctx.f_setup, ink, "2. WLAN wählen (öffnet sich oft von selbst):");
+    // In the access point: "/" is the web UI (Nightscout), any other path is the
+    // Wi-Fi page of the captive portal
+    it.print(400, 15, ns_ctx.f_info, ink, TextAlign::TOP_CENTER, T.wifi_title);
+    it.print(30, 90, ns_ctx.f_setup, ink, T.wifi_connect);
+    it.printf(30, 132, ns_ctx.f_setup, ink, T.wifi_password_fmt, ns_ctx.ap_password);
+    it.print(30, 185, ns_ctx.f_setup, ink, T.wifi_choose);
     it.print(60, 225, ns_ctx.f_info, ink, "http://192.168.4.1/wlan");
-    it.print(30, 300, ns_ctx.f_setup, ink, "3. Nightscout-URL und Token (optional):");
+    it.print(30, 300, ns_ctx.f_setup, ink, T.wifi_nightscout);
     it.print(60, 340, ns_ctx.f_info, ink, "http://192.168.4.1");
   }
 }
@@ -320,15 +419,16 @@ static inline void ns_draw_setup(esphome::display::Display &it, esphome::Color i
 static inline void ns_draw(esphome::display::Display &it) {
   using esphome::display::TextAlign;
   const esphome::Color ink = esphome::display::COLOR_OFF;
+  const NsTexts &T = ns_texts();
 
   if (ns_booting) {
-    it.print(400, 170, ns_ctx.f_info, ink, TextAlign::CENTER, "Startet ...");
-    it.print(400, 250, ns_ctx.f_setup, ink, TextAlign::CENTER, "Verbinde mit WLAN und Nightscout");
+    it.print(400, 170, ns_ctx.f_info, ink, TextAlign::CENTER, T.starting);
+    it.print(400, 250, ns_ctx.f_setup, ink, TextAlign::CENTER, T.connecting);
     return;
   }
   if (ns_off) {
-    it.print(400, 170, ns_ctx.f_info, ink, TextAlign::CENTER, "Ausgeschaltet");
-    it.print(400, 260, ns_ctx.f_setup, ink, TextAlign::CENTER, "Einschalten: OK drücken");
+    it.print(400, 170, ns_ctx.f_info, ink, TextAlign::CENTER, T.off);
+    it.print(400, 260, ns_ctx.f_setup, ink, TextAlign::CENTER, T.power_on_hint);
     return;
   }
   if (ns_setup) {
@@ -336,12 +436,12 @@ static inline void ns_draw(esphome::display::Display &it) {
     return;
   }
 
-  // Wert, Trend, Delta
+  // value, trend, delta
   if (ns_stale_drawn || ns_ts == 0) {
-    it.print(400, ns_wifi_fail ? 95 : 130, ns_ctx.f_info, ink, TextAlign::CENTER, "KEINE AKTUELLEN DATEN");
+    it.print(400, ns_wifi_fail ? 95 : 130, ns_ctx.f_info, ink, TextAlign::CENTER, T.no_data);
     if (ns_wifi_fail) {
-      it.print(400, 160, ns_ctx.f_setup, ink, TextAlign::CENTER, "Kein WLAN erreichbar");
-      it.print(400, 205, ns_ctx.f_setup, ink, TextAlign::CENTER, "Einrichtung: OK, dann DOWN 3 s halten");
+      it.print(400, 160, ns_ctx.f_setup, ink, TextAlign::CENTER, T.no_wifi_reachable);
+      it.print(400, 205, ns_ctx.f_setup, ink, TextAlign::CENTER, T.setup_hint);
     }
   } else {
     it.print(270, 130, ns_ctx.f_value, ink, TextAlign::CENTER, ns_sgv);
@@ -351,17 +451,17 @@ static inline void ns_draw(esphome::display::Display &it) {
 
   ns_draw_chart(it, ink);
 
-  // Fußzeile: Messzeit links; rechts Akku-Warnung, Fehler oder Ladestand
+  // footer: reading time on the left; battery warning, error or charge level on the right
   if (ns_ts > 0) {
     auto m = esphome::ESPTime::from_epoch_local((time_t) (ns_ts / 1000));
-    it.printf(20, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_LEFT, "Messung %s", m.strftime("%H:%M").c_str());
+    it.printf(20, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_LEFT, T.reading_fmt, m.strftime("%H:%M").c_str());
   }
   if (ns_batt_low_drawn) {
-    it.print(780, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_RIGHT, "Akku laden");
+    it.print(780, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_RIGHT, T.battery_low);
   } else if (ns_fails > 0) {
-    it.print(780, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_RIGHT, ns_wifi_fail ? "Kein WLAN" : "Abruf gestört");
+    it.print(780, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_RIGHT, ns_wifi_fail ? T.no_wifi : T.fetch_failed);
   } else {
     int soc = ns_bq_read(0x2C);
-    if (soc >= 0) it.printf(780, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_RIGHT, "Akku %d%%", soc);
+    if (soc >= 0) it.printf(780, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_RIGHT, T.battery_fmt, soc);
   }
 }

@@ -1,23 +1,26 @@
-# reTerminal Sticky als Nightscout-CGM-Anzeige (ESPHome >= 2026.11, ohne Home Assistant)
+# reTerminal Sticky as a Nightscout CGM display (ESPHome >= 2026.11, no Home Assistant)
 #
-# Ablauf: Aufwachen -> WLAN -> Nightscout /pebble -> bei neuem Wert zeichnen ->
-# Deep Sleep bis kurz nach dem nächsten erwarteten CGM-Upload (5-min-Takt).
+# Cycle: wake up -> Wi-Fi -> Nightscout /pebble -> draw if there is a new value ->
+# deep sleep until shortly after the next expected CGM upload (5-minute cycle).
 #
-# Tasten:
-#   OK (GPIO4)            Wecken; danach 3 min wach (OTA). OK erneut: sofort schlafen.
-#   OK 5 s halten         Ausschalten (Einschalten: OK). Am USB nur Schlaf bis OK.
-#   DOWN 3 s halten       (nur in den 3 min nach OK) Einrichtung: Nightscout-URL/Token
-#                         im Browser ändern. In der Einrichtung erneut 3 s: WLAN ändern.
+# Buttons:
+#   OK (GPIO4)            Wake up; then stay awake for 3 min (OTA). OK again: sleep now.
+#   Hold OK for 5 s       Power off (power on: OK). On USB power: sleep until OK.
+#   Hold DOWN for 3 s     (only within the 3 min after OK) Setup: change Nightscout URL/token
+#                         in the browser. Hold DOWN again for 3 s in setup: change Wi-Fi.
 #
-# Dateien im selben Verzeichnis: ns_state.h (Zustand), ns_logic.h (Logik und Bildaufbau),
-# secrets.yaml (siehe secrets.yaml.example). Diese Datei enthält nur die Konfiguration.
+# Files in the same directory: ns_state.h (state), ns_logic.h (logic and drawing),
+# secrets.yaml (see secrets.yaml.example). This file only holds the configuration.
 #
-# Hardware-Daten (Pins, Adressen, Power-Pins) aus der Seeed-Dokumentation zum
-# reTerminal Sticky; Display-Pins setzt der ESPHome-Treiber (seeed-reterminal-sticky).
+# Hardware data (pins, addresses, power pins) from Seeed's documentation for the
+# reTerminal Sticky; the display pins are set by the ESPHome driver (seeed-reterminal-sticky).
 
 substitutions:
   device_name: sticky-nightscout
   ap_password: !secret ap_password
+  timezone: Europe/Berlin          # initial time zone, one of the "Time zone" options below
+  language: English                # initial display language (English or Deutsch)
+                                   # both can be changed later in the web UI
 
 esphome:
   name: ${device_name}
@@ -44,9 +47,12 @@ esphome:
             ns_ctx.token = id(ns_token);
             ns_ctx.ip = id(wifi_ip);
             ns_ctx.ssid = id(wifi_ssid_ts);
+            ns_ctx.lang = id(ns_language);
+            ns_ctx.tz = id(ns_timezone);
+            ns_apply_timezone();
             ns_ctx.ap_password = "${ap_password}";
             ns_power_pins_after_wake();
-        # OK beim Wecken 5 s gehalten -> ausschalten, sonst Normalzyklus
+        # OK held for 5 s while waking up -> power off, otherwise normal cycle
         - if:
             condition:
               lambda: return esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
@@ -75,15 +81,15 @@ esp32:
   framework:
     type: arduino
     advanced:
-      enable_idf_experimental_features: true   # von ESPHome für OTA mit 32 MB Flash verlangt
-      flash_chip: winbond                      # laut ESPHome-Log; spart IRAM
+      enable_idf_experimental_features: true   # required by ESPHome for OTA with 32 MB flash
+      flash_chip: winbond                      # as reported in the ESPHome log; saves IRAM
 
 psram:
   mode: octal
   speed: 80MHz
 
 logger:
-  hardware_uart: UART0   # USB-Seriell-Chip CH343P
+  hardware_uart: UART0   # CH343P USB-to-serial bridge
 
 spi:
   clk_pin: GPIO13
@@ -97,13 +103,13 @@ i2c:
     frequency: 400kHz
 
 output:
-  - platform: gpio       # Power-Hold: muss HIGH sein, sonst schaltet das Gerät ab
+  - platform: gpio       # power hold: must be HIGH, otherwise the device powers off
     pin: GPIO45
     id: pwr_hold
-  - platform: gpio       # Power-Lock: muss HIGH sein
+  - platform: gpio       # power lock: must be HIGH
     pin: GPIO46
     id: pwr_lock
-  - platform: gpio       # Laderegler-Freigabe, aktiv LOW
+  - platform: gpio       # charger enable, active LOW
     pin:
       number: GPIO39
       inverted: true
@@ -117,7 +123,7 @@ binary_sensor:
       number: GPIO4
       mode: INPUT_PULLUP
       inverted: true
-      allow_other_uses: true   # zugleich Weckquelle in deep_sleep
+      allow_other_uses: true   # also the wake-up source in deep_sleep
     on_press:
       - if:
           condition:
@@ -150,17 +156,18 @@ binary_sensor:
                       - script.execute: ns_portal_start
 
 time:
-  - platform: sntp       # nur für die Zeitzone; die Uhrzeit kommt vom Nightscout-Server
+  - platform: sntp       # only for time zone support; the time itself comes from the Nightscout server,
+                         # the zone from the "Time zone" select
     id: sntp_time
-    timezone: Europe/Berlin
+    timezone: ${timezone}
 
 wifi:
   id: wifi_comp
   ssid: !secret wifi_ssid
   password: !secret wifi_password
-  fast_connect: true     # ohne Netzwerk-Scan
-  lease_cache: true      # DHCP-Lease im RTC-Speicher: schnellere Verbindung nach dem Aufwachen
-  ap:                    # nur für die WLAN-Einrichtung (startet, wenn kein WLAN erreichbar ist)
+  fast_connect: true     # no network scan
+  lease_cache: true      # DHCP lease in RTC memory: faster connection after waking up
+  ap:                    # only for setup (starts when no known Wi-Fi is reachable)
     ssid: "Sticky-Setup"
     password: ${ap_password}
     ap_timeout: 10s
@@ -178,16 +185,16 @@ wifi:
         then:
           - component.update: epaper_display
 
-captive_portal:          # WLAN-Auswahl im Access Point "Sticky-Setup"
+captive_portal:          # Wi-Fi selection in the "Sticky-Setup" access point (any path except /)
 
-web_server:              # Nightscout-URL und Token im Browser (Einrichtung)
+web_server:              # Nightscout URL, token and language in the browser (path /)
   port: 80
   version: 3
   local: true
   log: false
   ota: false
   auth:
-    type: digest         # Passwort nicht im Klartext übertragen (ab ESPHome 2027.1 Standard)
+    type: digest         # password not sent in clear text (default from ESPHome 2027.1)
     username: !secret web_username
     password: !secret web_password
 
@@ -201,7 +208,8 @@ text_sensor:
       internal: true
 
 text:
-  # Werte aus secrets.yaml gelten nur beim allerersten Start; danach die im Browser gespeicherten
+  # Values from secrets.yaml apply only on the very first start; afterwards the ones saved in the browser.
+  # Do not change name or max_length, otherwise the saved values are lost.
   - platform: template
     id: ns_url
     name: "Nightscout URL"
@@ -211,7 +219,7 @@ text:
     max_length: 120
     initial_value: !secret ns_url
     on_value:
-      - lambda: ns_settings_changed();   # neuer Server: Verlauf neu laden
+      - lambda: ns_settings_changed();   # new server: reload the history
   - platform: template
     id: ns_token
     name: "Nightscout Token"
@@ -223,9 +231,65 @@ text:
     on_value:
       - lambda: ns_settings_changed();
 
+select:
+  - platform: template
+    id: ns_language
+    name: "Language"
+    options: ["Deutsch", "English"]   # order matters: index 0 = German, 1 = English
+    initial_option: ${language}
+    optimistic: true
+    restore_value: true
+    on_value:                         # redraw right away when changed in the web UI
+      - if:
+          condition:
+            lambda: return ns_setup || ns_button_wake;
+          then:
+            - component.update: epaper_display
+
+  - platform: template
+    id: ns_timezone
+    name: "Time zone"
+    options:                          # must match NS_TIMEZONES in ns_logic.h
+      - "UTC"
+      - "Europe/London"
+      - "Europe/Berlin"
+      - "Europe/Helsinki"
+      - "Europe/Istanbul"
+      - "Europe/Moscow"
+      - "Asia/Dubai"
+      - "Asia/Kolkata"
+      - "Asia/Bangkok"
+      - "Asia/Shanghai"
+      - "Asia/Tokyo"
+      - "Australia/Perth"
+      - "Australia/Adelaide"
+      - "Australia/Brisbane"
+      - "Australia/Sydney"
+      - "Pacific/Auckland"
+      - "Africa/Johannesburg"
+      - "America/Sao_Paulo"
+      - "America/Halifax"
+      - "America/New_York"
+      - "America/Chicago"
+      - "America/Denver"
+      - "America/Phoenix"
+      - "America/Los_Angeles"
+      - "America/Anchorage"
+      - "Pacific/Honolulu"
+    initial_option: ${timezone}
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: ns_apply_timezone();
+      - if:
+          condition:
+            lambda: return ns_setup || ns_button_wake;
+          then:
+            - component.update: epaper_display
+
 button:
   - platform: template
-    name: "Fertig (schlafen)"
+    name: "Done (sleep)"
     on_press:
       - deep_sleep.enter:
           id: ds
@@ -237,7 +301,7 @@ ota:
 
 deep_sleep:
   id: ds
-  run_duration: 60s      # Notbremse, falls der Ablauf hängt
+  run_duration: 60s      # safety net in case the cycle hangs
   sleep_duration: 5min
   esp32_ext1_wakeup:
     pins:
@@ -246,15 +310,15 @@ deep_sleep:
     mode: ANY_LOW
 
 http_request:
-  verify_ssl: true       # Zertifikat prüfen gegen gängige CAs (u. a. Let's Encrypt)
-  # Eigener Server mit eigener CA: CA-Zertifikat (PEM) angeben – dann gilt nur diese CA:
+  verify_ssl: true       # verify against common public CAs (e.g. Let's Encrypt)
+  # Server with a private CA: give the CA certificate (PEM) - then only this CA is trusted:
   # ca_certificate_path: my-ca.pem
-  # Notlösung für selbstsignierte Zertifikate: verify_ssl: false
-  # (dann sind Token und Werte nicht gegen einen vorgetäuschten Server geschützt)
+  # Last resort for self-signed certificates: verify_ssl: false
+  # (token and values are then no longer protected against a spoofed server)
   timeout: 10s
 
 script:
-  # ---------------------------------------------------------------- Normalzyklus
+  # ---------------------------------------------------------------- normal cycle
   - id: ns_cycle
     mode: single
     then:
@@ -264,7 +328,7 @@ script:
             lambda: return ns_booting;
           then:
             - component.update: epaper_display
-            - delay: 2500ms   # Refresh abschließen lassen; WLAN verbindet parallel
+            - delay: 2500ms   # let the refresh finish; Wi-Fi connects meanwhile
       - if:
           condition:
             lambda: return ns_button_wake;
@@ -277,13 +341,13 @@ script:
           condition: wifi.connected
           then:
             - http_request.get:
-                url: !lambda return ns_url_for("/pebble?count=8");   # 8 Werte für das 5-min-Delta
+                url: !lambda return ns_url_for("/pebble?count=8");   # 8 values for the 5-minute delta
                 capture_response: true
                 max_response_buffer_size: 4096
                 on_response:
                   then:
                     - lambda: ns_parse_pebble(response->status_code, body);
-            # Verlauf nachladen: nach Kaltstart oder wenn eine Lücke im Verlauf ist
+            # load the history after a cold start or when there is a gap
             - if:
                 condition:
                   lambda: return ns_need_backfill;
@@ -291,15 +355,15 @@ script:
                   - http_request.get:
                       url: !lambda return ns_url_for("/api/v1/entries/sgv.json?count=200");
                       capture_response: true
-                      max_response_buffer_size: 98304   # bis ~3 h Minutenwerte; liegt im PSRAM
+                      max_response_buffer_size: 98304   # up to ~3 h of 1-minute values; allocated in PSRAM
                       on_response:
                         then:
                           - lambda: ns_parse_history(response->status_code, body);
       - lambda: |-
           ns_check_battery();
           ns_handle_failure();
-      # WLAN vor dem Zeichnen abschalten (spart Funk während des Refresh);
-      # nach Tastendruck bleibt es für OTA und Einrichtung an
+      # switch Wi-Fi off before drawing (no radio during the refresh);
+      # after a button wake it stays on for OTA and setup
       - if:
           condition:
             lambda: return !ns_button_wake;
@@ -311,13 +375,13 @@ script:
           then:
             - lambda: ns_booting = false;
             - component.update: epaper_display
-            - delay: 3s   # Panel-Refresh abwarten (gemessen: 1,9 s)
+            - delay: 3s   # wait for the panel refresh (measured: 1.9 s)
             - lambda: ns_ever_drawn = true;
       - if:
           condition:
             lambda: return ns_button_wake;
           then:
-            - logger.log: "Per Taste geweckt: 3 min wach (OTA, Einrichtung mit DOWN 3 s)"
+            - logger.log: "Woken by button: awake for 3 min (OTA, setup with DOWN 3 s)"
             - script.execute: ns_awake_timer
           else:
             - script.execute: ns_sleep_now
@@ -339,7 +403,7 @@ script:
           then:
             - script.execute: ns_sleep_now
 
-  # ---------------------------------------------------------------- Einrichtung
+  # ---------------------------------------------------------------- setup
   - id: ns_setup_start
     mode: single
     then:
@@ -352,30 +416,30 @@ script:
           id: ds
           sleep_duration: 5s
 
-  # ---------------------------------------------------------------- Ausschalten
-  # Power-Pins auf LOW -> Gerät schaltet ab (laut Seeed). Einschalten mit OK.
-  # Am USB-Kabel bleibt die Versorgung: dann Deep Sleep ohne Timer, Wecken nur mit OK.
+  # ---------------------------------------------------------------- power off
+  # Power pins LOW -> the device powers off (per Seeed). Power on with OK.
+  # On USB the supply stays on: then deep sleep without timer, wake only with OK.
   - id: ns_power_off
     mode: single
     then:
       - lambda: |-
           ns_off = true;
-          ns_ever_drawn = false;   // nach dem Einschalten neu zeichnen
+          ns_ever_drawn = false;   // redraw after power-on
       - component.update: epaper_display
       - delay: 3s
-      - wait_until:                      # erst nach dem Loslassen abschalten
+      - wait_until:                      # power off only after the button is released
           condition:
             binary_sensor.is_off: btn_ok
           timeout: 10s
       - output.turn_off: pwr_lock
       - output.turn_off: pwr_hold
       - delay: 2s
-      - logger.log: "Noch Strom (USB?) - Deep Sleep bis OK"
+      - logger.log: "Still powered (USB?) - deep sleep until OK"
       - deep_sleep.enter:
           id: ds
-          sleep_duration: !lambda return 0xFFFFFFFFu;   # ~49 Tage, praktisch nur Wecken per OK
+          sleep_duration: !lambda return 0xFFFFFFFFu;   # ~49 days, i.e. effectively wake only with OK
 
-  - id: ns_portal_start      # WLAN ändern: auf ein Schein-WLAN umschalten -> Access Point startet
+  - id: ns_portal_start      # change Wi-Fi: switch to a dummy network -> access point starts
     mode: single
     then:
       - lambda: ns_portal = true;
@@ -416,6 +480,6 @@ display:
   - platform: epaper_spi
     id: epaper_display
     model: seeed-reterminal-sticky
-    rotation: 180            # Tasten unten
-    update_interval: never   # gezeichnet wird nur aus den Skripten
-    lambda: ns_draw(it);     # Bildaufbau in ns_logic.h
+    rotation: 180            # buttons at the bottom
+    update_interval: never   # drawn only from the scripts
+    lambda: ns_draw(it);     # drawing in ns_logic.h

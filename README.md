@@ -5,7 +5,7 @@ ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in betwe
 
 ![Display](docs/display.png)
 
-*Rendered preview of the 800 × 480 layout (on-device texts are German).*
+*Rendered preview of the 800 × 480 layout (shown with German texts).*
 
 ## Features
 
@@ -18,11 +18,12 @@ ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in betwe
 - Deep sleep between updates; wakes every 5 minutes, aligned to the CGM upload for 5-minute CGMs
 - History kept in RTC memory: one small request per wake, full history only after a cold start or a gap
 - Wi-Fi is switched off before the e-paper refresh to save power
-- Stale-data warning ("KEINE AKTUELLEN DATEN") after 15 minutes without a new value,
+- Stale-data warning ("NO CURRENT DATA") after 15 minutes without a new value,
   the measurement time is always shown so a frozen image is recognisable
 - Battery warning based on cell voltage, battery percentage in the footer
 - Setup without a cable: Wi-Fi via captive portal, Nightscout URL and token via a small web UI
 - Power off with a long press
+- Display texts in English or German and the time zone, both selectable in the web UI
 
 ## Requirements
 
@@ -50,7 +51,9 @@ The first build downloads the ESP-IDF toolchain (about 1 GB) and takes a while.
 
 ## Flashing
 
-1. Copy `secrets.yaml.example` to `secrets.yaml` and fill it in.
+1. Copy `secrets.yaml.example` to `secrets.yaml` and fill it in. Optionally set the initial
+   `timezone` and `language` (`English` or `Deutsch`) under `substitutions:` in
+   `sticky-nightscout.yaml`; both can be changed later in the web UI.
 2. Check the Nightscout endpoint with your token:
    ```bash
    curl -s "https://<nightscout>/pebble?count=1&token=<token>" | python3 -m json.tool
@@ -85,12 +88,16 @@ esphome upload sticky-nightscout.yaml --device <ip-of-the-sticky>
   Choose the network at `http://192.168.4.1/wlan` (on most phones this page opens by itself);
   Nightscout URL and token can be set at `http://192.168.4.1` as well. This also helps when the
   target Wi-Fi isolates clients and the web UI is not reachable there.
-- Setup ends with OK, with the "Fertig" button in the web UI, or after 10 minutes.
+- Display language (English/Deutsch) and time zone can be changed in the web UI at any time.
+  The time zone list covers the common zones; zones with the same rules work the same
+  (e.g. `Europe/Berlin` for Vienna, Paris or Rome). More can be added in `ns_logic.h`.
+- Setup ends with OK, with the "Done (sleep)" button in the web UI, or after 10 minutes.
 
 Which values apply:
 
 - Nightscout URL and token entered in the web UI take precedence over `secrets.yaml` and survive
-  firmware updates. Do not change `max_length` of the text fields, otherwise the stored values are lost.
+  firmware updates. Do not change `name` or `max_length` of the text fields, otherwise the stored
+  values are lost. The same applies to language and time zone.
 - Wi-Fi credentials saved via the captive portal are used until a firmware with a changed
   configuration is flashed; keep `secrets.yaml` up to date.
 
@@ -124,7 +131,6 @@ than 10 minutes are not connected.
   with a private CA set `ca_certificate_path` under `http_request:` (then only that CA is trusted);
   `verify_ssl: false` works for self-signed certificates but no longer protects token and values
   against a spoofed server.
-- On-device texts are German.
 
 ## Files
 
@@ -154,7 +160,8 @@ Nightscout-CGM-Anzeige für den Seeed reTerminal Sticky mit ESPHome: großer Wer
 5-Minuten-Delta und 3-Stunden-Kurve, direkt vom eigenen Nightscout, ohne Home Assistant und ohne
 Cloud-Dienst. Deep Sleep mit Weckung alle 5 Minuten, eine Akkuladung hält etwa 15 Tage. Einrichtung ohne Kabel: WLAN über den
 Access Point „Sticky-Setup“, Nightscout-URL und Token über die Weboberfläche (OK drücken, dann
-DOWN 3 s halten). Ausschalten: OK 5 s halten. **Kein Medizinprodukt, keine Alarme.**
+DOWN 3 s halten). Ausschalten: OK 5 s halten. Anzeigesprache (Deutsch/Englisch) und Zeitzone
+sind in der Weboberfläche umschaltbar (Voreinstellung über `language:` und `timezone:` in den `substitutions`). **Kein Medizinprodukt, keine Alarme.**
 
 Installation unter Debian/Ubuntu: `sudo apt install pipx`, `pipx install esphome`, Benutzer in die
 Gruppe `dialout` aufnehmen (`sudo usermod -aG dialout "$USER"`, neu anmelden), `secrets.yaml.example`
