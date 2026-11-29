@@ -49,6 +49,9 @@ esphome:
             ns_ctx.ssid = id(wifi_ssid_ts);
             ns_ctx.lang = id(ns_language);
             ns_ctx.tz = id(ns_timezone);
+            ns_ctx.room_temp = id(room_temp);
+            ns_ctx.room_hum = id(room_hum);
+            ns_ctx.show_room = id(ns_show_room);
             ns_apply_timezone();
             ns_ctx.ap_password = "${ap_password}";
             ns_power_pins_after_wake();
@@ -198,6 +201,38 @@ web_server:              # Nightscout URL, token and language in the browser (pa
     username: !secret web_username
     password: !secret web_password
 
+sensor:
+  - platform: sht4x        # SHT40 on the shared I2C bus (0x44); read once per wake in ns_cycle
+    id: sht
+    i2c_id: i2c_bus
+    address: 0x44
+    update_interval: never
+    temperature:
+      id: room_temp
+      name: "Temperature"
+    humidity:
+      id: room_hum
+      name: "Humidity"
+
+switch:
+  - platform: template
+    id: ns_show_room
+    name: "Show temperature"         # room temperature and humidity at the top right
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - if:
+          condition:
+            lambda: return ns_setup || ns_button_wake;
+          then:
+            - component.update: epaper_display
+    on_turn_off:
+      - if:
+          condition:
+            lambda: return ns_setup || ns_button_wake;
+          then:
+            - component.update: epaper_display
+
 text_sensor:
   - platform: wifi_info
     ip_address:
@@ -334,6 +369,7 @@ script:
             lambda: return ns_button_wake;
           then:
             - deep_sleep.prevent: ds
+      - component.update: sht   # measurement takes ~10 ms; ready long before drawing
       - wait_until:
           condition: wifi.connected
           timeout: 20s
@@ -470,7 +506,7 @@ font:
   - file: "gfonts://Inter@700"
     id: font_setup
     size: 30
-    glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~ÄÖÜäöüß'
+    glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~ÄÖÜäöüß°'
   - file: "gfonts://Inter@700"
     id: font_small
     size: 22

@@ -21,3 +21,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - HTTPS certificate verification enabled; optional private CA via `ca_certificate_path`
 - Display rotated 180° so the buttons are at the bottom
 - Display texts in English and German and the time zone, both selectable in the web UI
+- Room temperature and humidity (SHT40) at the top right, switchable in the web UI

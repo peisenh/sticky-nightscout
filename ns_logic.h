@@ -19,6 +19,8 @@ struct NsContext {
   esphome::text_sensor::TextSensor *ip{nullptr}, *ssid{nullptr};
   esphome::select::Select *lang{nullptr};  // options: 0 = Deutsch, 1 = English
   esphome::select::Select *tz{nullptr};    // options: names in NS_TIMEZONES
+  esphome::sensor::Sensor *room_temp{nullptr}, *room_hum{nullptr};  // SHT40
+  esphome::switch_::Switch *show_room{nullptr};                     // "Show temperature"
   const char *ap_password{""};
 };
 static NsContext ns_ctx;
@@ -391,6 +393,19 @@ static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color i
   }
 }
 
+// Room temperature and humidity (SHT40) at the top right, if enabled in the web UI
+static inline void ns_draw_room(esphome::display::Display &it, esphome::Color ink) {
+  using esphome::display::TextAlign;
+  if (ns_ctx.show_room == nullptr || !ns_ctx.show_room->state || ns_ctx.room_temp == nullptr) return;
+  float t = ns_ctx.room_temp->state;
+  if (std::isnan(t)) return;
+  float h = ns_ctx.room_hum ? ns_ctx.room_hum->state : NAN;
+  if (std::isnan(h))
+    it.printf(780, 10, ns_ctx.f_setup, ink, TextAlign::TOP_RIGHT, "%.1f°", t);
+  else
+    it.printf(780, 10, ns_ctx.f_setup, ink, TextAlign::TOP_RIGHT, "%.1f°  %.0f%%", t, h);
+}
+
 static inline void ns_draw_setup(esphome::display::Display &it, esphome::Color ink) {
   using esphome::display::TextAlign;
   const NsTexts &T = ns_texts();
@@ -449,6 +464,7 @@ static inline void ns_draw(esphome::display::Display &it) {
     it.print(655, 215, ns_ctx.f_delta, ink, TextAlign::CENTER, ns_delta);
   }
 
+  ns_draw_room(it, ink);
   ns_draw_chart(it, ink);
 
   // footer: reading time on the left; battery warning, error or charge level on the right

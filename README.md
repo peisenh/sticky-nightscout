@@ -21,6 +21,7 @@ ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in betwe
 - Stale-data warning ("NO CURRENT DATA") after 15 minutes without a new value,
   the measurement time is always shown so a frozen image is recognisable
 - Battery warning based on cell voltage, battery percentage in the footer
+- Room temperature and humidity from the built-in SHT40 at the top right (can be switched off)
 - Setup without a cable: Wi-Fi via captive portal, Nightscout URL and token via a small web UI
 - Power off with a long press
 - Display texts in English or German and the time zone, both selectable in the web UI
@@ -89,6 +90,8 @@ esphome upload sticky-nightscout.yaml --device <ip-of-the-sticky>
   Nightscout URL and token can be set at `http://192.168.4.1` as well. This also helps when the
   target Wi-Fi isolates clients and the web UI is not reachable there.
 - Display language (English/Deutsch) and time zone can be changed in the web UI at any time.
+- "Show temperature" switches the room temperature/humidity display on or off (default on).
+  Worn in a shirt pocket the sensor measures body heat rather than the room.
   The time zone list covers the common zones; zones with the same rules work the same
   (e.g. `Europe/Berlin` for Vienna, Paris or Rome). More can be added in `ns_logic.h`.
 - Setup ends with OK, with the "Done (sleep)" button in the web UI, or after 10 minutes.
@@ -97,7 +100,7 @@ Which values apply:
 
 - Nightscout URL and token entered in the web UI take precedence over `secrets.yaml` and survive
   firmware updates. Do not change `name` or `max_length` of the text fields, otherwise the stored
-  values are lost. The same applies to language and time zone.
+  values are lost. The same applies to language, time zone and the temperature switch.
 - Wi-Fi credentials saved via the captive portal are used until a firmware with a changed
   configuration is flashed; keep `secrets.yaml` up to date.
 
@@ -160,7 +163,8 @@ Nightscout-CGM-Anzeige für den Seeed reTerminal Sticky mit ESPHome: großer Wer
 5-Minuten-Delta und 3-Stunden-Kurve, direkt vom eigenen Nightscout, ohne Home Assistant und ohne
 Cloud-Dienst. Deep Sleep mit Weckung alle 5 Minuten, eine Akkuladung hält etwa 15 Tage. Einrichtung ohne Kabel: WLAN über den
 Access Point „Sticky-Setup“, Nightscout-URL und Token über die Weboberfläche (OK drücken, dann
-DOWN 3 s halten). Ausschalten: OK 5 s halten. Anzeigesprache (Deutsch/Englisch) und Zeitzone
+DOWN 3 s halten). Ausschalten: OK 5 s halten. Raumtemperatur und Luftfeuchte oben rechts (abschaltbar).
+Anzeigesprache (Deutsch/Englisch) und Zeitzone
 sind in der Weboberfläche umschaltbar (Voreinstellung über `language:` und `timezone:` in den `substitutions`). **Kein Medizinprodukt, keine Alarme.**
 
 Installation unter Debian/Ubuntu: `sudo apt install pipx`, `pipx install esphome`, Benutzer in die
