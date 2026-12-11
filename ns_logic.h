@@ -210,11 +210,10 @@ static inline void ns_check_battery() {
   int soc = ns_bq_read(0x2C);
   bool mv_ok = mv > 2500, soc_ok = soc >= 0 && soc <= 100;
   if (mv_ok || soc_ok) {
-    bool low;
-    if (!ns_batt_low_drawn)
-      low = (soc_ok && soc < NS_SOC_WARN) || (mv_ok && mv < NS_MV_WARN);
-    else
-      low = !((!soc_ok || soc >= NS_SOC_CLEAR) && (!mv_ok || mv >= NS_MV_CLEAR));
+    // warning off: switch on below the WARN limits; warning on: stays on below the CLEAR limits
+    int soc_limit = ns_batt_low_drawn ? NS_SOC_CLEAR : NS_SOC_WARN;
+    int mv_limit = ns_batt_low_drawn ? NS_MV_CLEAR : NS_MV_WARN;
+    bool low = (soc_ok && soc < soc_limit) || (mv_ok && mv < mv_limit);
     if (low != ns_batt_low_drawn) {
       ns_batt_low_drawn = low;
       ns_redraw = true;
