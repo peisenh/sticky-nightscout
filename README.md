@@ -24,7 +24,7 @@ ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in betwe
 - Wi-Fi is switched off before the e-paper refresh to save power
 - Stale-data warning ("NO CURRENT DATA") after 15 minutes without a new value,
   the measurement time is always shown so a frozen image is recognisable
-- Battery warning based on cell voltage, battery percentage in the footer
+- Battery warning below 15 % charge (cell voltage as a safety net), charge level in the footer
 - Room temperature and humidity from the built-in SHT40 at the top right (can be switched off)
 - Setup without a cable: Wi-Fi via captive portal, Nightscout URL and token via a small web UI
 - Power off with a long press

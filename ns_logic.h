@@ -197,11 +197,24 @@ static inline void ns_parse_history(int status, const std::string &body) {
   ns_redraw = true;
 }
 
-// Battery warning by cell voltage (hysteresis 3550/3700 mV) and log line
+// Battery warning based on the gauge's state of charge (< 15 %, cleared at >= 20 %).
+// The cell voltage is only a safety net in case the gauge is wrong: it is measured right
+// after the fetch, under Wi-Fi load, and sags there (an earlier voltage-only threshold of
+// 3550 mV warned at about 20 % charge).
+#define NS_SOC_WARN 15
+#define NS_SOC_CLEAR 20
+#define NS_MV_WARN 3450
+#define NS_MV_CLEAR 3600
 static inline void ns_check_battery() {
   int mv = ns_bq_read(0x08);
-  if (mv > 2500) {
-    bool low = ns_batt_low_drawn ? (mv < 3700) : (mv < 3550);
+  int soc = ns_bq_read(0x2C);
+  bool mv_ok = mv > 2500, soc_ok = soc >= 0 && soc <= 100;
+  if (mv_ok || soc_ok) {
+    bool low;
+    if (!ns_batt_low_drawn)
+      low = (soc_ok && soc < NS_SOC_WARN) || (mv_ok && mv < NS_MV_WARN);
+    else
+      low = !((!soc_ok || soc >= NS_SOC_CLEAR) && (!mv_ok || mv >= NS_MV_CLEAR));
     if (low != ns_batt_low_drawn) {
       ns_batt_low_drawn = low;
       ns_redraw = true;
@@ -210,7 +223,7 @@ static inline void ns_check_battery() {
   int cur = ns_bq_read(0x0C), rem = ns_bq_read(0x10);
   if (cur >= 0 && rem >= 0)
     ESP_LOGI("battery", "%d mV, %.1f mA, %.1f mAh remaining, %d %% charge",
-             mv, (int16_t) cur / 10.0f, rem / 10.0f, ns_bq_read(0x2C));
+             mv, (int16_t) cur / 10.0f, rem / 10.0f, soc);
 }
 
 // Fetch failed: count it and switch to "no current data" if needed
@@ -296,7 +309,7 @@ struct NsTexts {
   const char *starting, *connecting;
   const char *off, *power_on_hint;
   const char *no_data, *no_wifi_reachable, *setup_hint;
-  const char *reading_fmt, *battery_fmt, *battery_low, *no_wifi, *fetch_failed;
+  const char *reading_fmt, *battery_fmt, *battery_low, *battery_low_fmt, *no_wifi, *fetch_failed;
   const char *setup_title, *setup_join_fmt, *setup_open, *setup_enter, *setup_change_wifi, *setup_done;
   const char *wifi_title, *wifi_connect, *wifi_password_fmt, *wifi_choose, *wifi_nightscout;
 };
@@ -305,7 +318,7 @@ static const NsTexts NS_TEXTS_DE = {
     "Startet ...", "Verbinde mit WLAN und Nightscout",
     "Ausgeschaltet", "Einschalten: OK drücken",
     "KEINE AKTUELLEN DATEN", "Kein WLAN erreichbar", "Einrichtung: OK, dann DOWN 3 s halten",
-    "Messung %s", "Akku %d%%", "Akku laden", "Kein WLAN", "Abruf gestört",
+    "Messung %s", "Akku %d%%", "Akku laden", "Akku laden %d%%", "Kein WLAN", "Abruf gestört",
     "Einrichtung", "1. Handy ins WLAN \"%s\"", "2. Im Browser öffnen:", "3. Nightscout-URL und Token eintragen",
     "WLAN ändern: DOWN 3 s halten", "Fertig: OK drücken (sonst nach 10 min)",
     "WLAN einrichten", "1. Mit WLAN \"Sticky-Setup\" verbinden", "   Passwort: %s",
@@ -316,7 +329,7 @@ static const NsTexts NS_TEXTS_EN = {
     "Starting ...", "Connecting to Wi-Fi and Nightscout",
     "Switched off", "Switch on: press OK",
     "NO CURRENT DATA", "No Wi-Fi reachable", "Setup: press OK, then hold DOWN 3 s",
-    "Reading %s", "Battery %d%%", "Charge battery", "No Wi-Fi", "Fetch failed",
+    "Reading %s", "Battery %d%%", "Charge battery", "Charge battery %d%%", "No Wi-Fi", "Fetch failed",
     "Setup", "1. Join Wi-Fi \"%s\" with your phone", "2. Open in a browser:", "3. Enter Nightscout URL and token",
     "Change Wi-Fi: hold DOWN 3 s", "Done: press OK (or wait 10 min)",
     "Wi-Fi setup", "1. Connect to Wi-Fi \"Sticky-Setup\"", "   Password: %s",
@@ -474,7 +487,11 @@ static inline void ns_draw(esphome::display::Display &it) {
     it.printf(20, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_LEFT, T.reading_fmt, m.strftime("%H:%M").c_str());
   }
   if (ns_batt_low_drawn) {
-    it.print(780, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_RIGHT, T.battery_low);
+    int soc = ns_bq_read(0x2C);
+    if (soc >= 0 && soc <= 100)
+      it.printf(780, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_RIGHT, T.battery_low_fmt, soc);
+    else
+      it.print(780, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_RIGHT, T.battery_low);
   } else if (ns_fails > 0) {
     it.print(780, 460, ns_ctx.f_info, ink, TextAlign::BOTTOM_RIGHT, ns_wifi_fail ? T.no_wifi : T.fetch_failed);
   } else {

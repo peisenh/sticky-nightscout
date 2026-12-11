@@ -6,8 +6,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-11-30
-
 ### Added
 - ESPHome firmware for the Seeed reTerminal Sticky showing Nightscout CGM data, no Home Assistant
 - Large value, trend arrow and delta normalised to 5 minutes (also correct for 1-minute CGMs)
@@ -17,13 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   backfilled from Nightscout after a cold start or a gap
 - Wi-Fi switched off before the e-paper refresh; DHCP lease cache and fast connect
 - Setup mode without cable: Wi-Fi via captive portal, Nightscout URL and token via web UI (digest auth)
-- Stale-data warning, battery warning by cell voltage, battery percentage in the footer
+- Stale-data warning, battery warning below 15 % charge (cell voltage as a safety net), battery percentage in the footer
 - Start screen after power-on; "no Wi-Fi" hint with setup instructions when offline
 - Power off by holding OK for 5 seconds
 - HTTPS certificate verification enabled; optional private CA via `ca_certificate_path`
 - Display rotated 180° so the buttons are at the bottom
 - Display texts in English and German and the time zone, both selectable in the web UI
 - Room temperature and humidity (SHT40) at the top right, switchable in the web UI
-
-[Unreleased]: https://github.com/peisenh/sticky-nightscout/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/peisenh/sticky-nightscout/releases/tag/v0.1.0
