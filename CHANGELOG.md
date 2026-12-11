@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-11
+
 ### Changed
 - Battery warning by state of charge: below 15 %, cell voltage only as a safety net
   (the voltage threshold warned too early, at about 20 % charge); the warning shows the percentage
@@ -29,5 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Display texts in English and German and the time zone, both selectable in the web UI
 - Room temperature and humidity (SHT40) at the top right, switchable in the web UI
 
-[Unreleased]: https://github.com/peisenh/sticky-nightscout/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/peisenh/sticky-nightscout/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/peisenh/sticky-nightscout/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/peisenh/sticky-nightscout/releases/tag/v0.1.0
