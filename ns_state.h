@@ -44,6 +44,15 @@ static inline void ns_hist_push(uint32_t t, uint16_t mgdl) {
   ns_hist_n++;
 }
 
+// ---------------------------------------------------------------- RTC: device ages
+// Time of the last cannula, sensor, insulin and pump battery change from Nightscout's
+// /api/v2/properties (plugins cage, sage, iage, bage), fetched hourly; the age is counted
+// on the device in between.
+enum { NS_AGE_CAGE, NS_AGE_SAGE, NS_AGE_IAGE, NS_AGE_BAGE, NS_AGES };
+RTC_DATA_ATTR static uint32_t ns_age_t[NS_AGES];       // time of the change (Unix s), 0 = unknown
+RTC_DATA_ATTR static int8_t ns_age_level[NS_AGES];     // Nightscout level at the last fetch (1 = warn, 2 = urgent)
+RTC_DATA_ATTR static uint32_t ns_ages_tried = 0;       // server time of the last fetch attempt (Unix s)
+
 // ---------------------------------------------------------------- RAM: current wake cycle
 static bool ns_ok = false;             // fetch succeeded
 static bool ns_redraw = false;         // redraw the display

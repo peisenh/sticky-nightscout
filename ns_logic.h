@@ -21,6 +21,8 @@ struct NsContext {
   esphome::select::Select *tz{nullptr};    // options: names in NS_TIMEZONES
   esphome::sensor::Sensor *room_temp{nullptr}, *room_hum{nullptr};  // SHT40
   esphome::switch_::Switch *show_room{nullptr};                     // "Show temperature"
+  esphome::switch_::Switch *show_ages{nullptr};                     // "Show ages (CAGE, SAGE, IAGE, BAGE)"
+  esphome::font::Font *f_ages{nullptr};
   const char *ap_password{""};
 };
 static NsContext ns_ctx;
@@ -75,7 +77,7 @@ static inline std::string ns_url_for(const char *path_and_query) {
   std::string base = ns_ctx.url ? ns_ctx.url->state : "";
   while (!base.empty() && base.back() == '/') base.pop_back();
   std::string token = ns_ctx.token ? ns_ctx.token->state : "";
-  return base + path_and_query + "&token=" + token;
+  return base + path_and_query + (strchr(path_and_query, '?') ? "&token=" : "?token=") + token;
 }
 
 // New Nightscout URL or token in setup mode: discard the history
@@ -84,6 +86,8 @@ static inline void ns_settings_changed() {
   ns_hist_n = 0;
   ns_ts = 0;
   ns_ever_drawn = false;
+  for (int i = 0; i < NS_AGES; i++) ns_age_t[i] = 0;
+  ns_ages_tried = 0;
 }
 
 // Copy a JSON value as text; sgv comes as a string, bgdelta as a number or string depending on the version
@@ -195,6 +199,49 @@ static inline void ns_parse_history(int status, const std::string &body) {
   ns_hist_n = 0;
   for (int i = keep_n - 1; i >= 0; i--) ns_hist_push(keep_t[i], keep_v[i]);
   ns_redraw = true;
+}
+
+// ================================================================ device ages (CAGE/SAGE/IAGE/BAGE)
+
+// Fetch the ages hourly, after a button wake, and right after switching the display on.
+// Marks the attempt, so a server without these plugins (or an error) is asked again only after an hour.
+static inline bool ns_ages_due() {
+  if (ns_ctx.show_ages == nullptr || !ns_ctx.show_ages->state || !ns_ok) return false;
+  uint32_t now = (uint32_t) (ns_now / 1000);
+  if (!ns_button_wake && ns_ages_tried != 0 && now - ns_ages_tried < 3600) return false;
+  ns_ages_tried = now;
+  return true;
+}
+
+// Parse the response of /api/v2/properties/cage,sage,iage,bage. cage, iage and bage hold
+// found/treatmentDate/level directly; sage has "Sensor Start" and "Sensor Change", "min" names the valid one.
+static inline void ns_parse_ages(int status, const std::string &body) {
+  if (status != 200) return;
+  JsonDocument doc = esphome::json::parse_json(body);
+  JsonObject root = doc.as<JsonObject>();
+  if (root.isNull()) return;
+  JsonObject sage = root["sage"];
+  const char *sage_key = sage["min"] | "Sensor Start";
+  JsonObject items[NS_AGES] = {root["cage"], sage[sage_key], root["iage"], root["bage"]};
+  for (int i = 0; i < NS_AGES; i++) {
+    uint32_t t = 0;
+    int8_t level = -3;
+    if (!items[i].isNull() && (items[i]["found"] | false)) {
+      double ms = items[i]["treatmentDate"] | 0.0;
+      if (ms > 0) t = (uint32_t) (ms / 1000.0);
+      level = (int8_t) (items[i]["level"] | -3);
+    }
+    if (t != ns_age_t[i] || level != ns_age_level[i]) ns_redraw = true;
+    ns_age_t[i] = t;
+    ns_age_level[i] = level;
+  }
+}
+
+static inline bool ns_ages_visible() {
+  if (ns_ctx.show_ages == nullptr || !ns_ctx.show_ages->state || ns_ctx.f_ages == nullptr) return false;
+  for (int i = 0; i < NS_AGES; i++)
+    if (ns_age_t[i] != 0) return true;
+  return false;
 }
 
 // Battery warning based on the gauge's state of charge (< 15 %, cleared at >= 20 %).
@@ -311,6 +358,8 @@ struct NsTexts {
   const char *reading_fmt, *battery_fmt, *battery_low, *battery_low_fmt, *no_wifi, *fetch_failed;
   const char *setup_title, *setup_join_fmt, *setup_open, *setup_enter, *setup_change_wifi, *setup_done;
   const char *wifi_title, *wifi_connect, *wifi_password_fmt, *wifi_choose, *wifi_nightscout;
+  const char *age_label[NS_AGES];  // cannula, sensor, insulin, pump battery
+  const char *age_day;             // unit for days
 };
 
 static const NsTexts NS_TEXTS_DE = {
@@ -322,6 +371,7 @@ static const NsTexts NS_TEXTS_DE = {
     "WLAN ändern: DOWN 3 s halten", "Fertig: OK drücken (sonst nach 10 min)",
     "WLAN einrichten", "1. Mit WLAN \"Sticky-Setup\" verbinden", "   Passwort: %s",
     "2. WLAN wählen (öffnet sich oft von selbst):", "3. Nightscout-URL und Token (optional):",
+    {"Katheter", "Sensor", "Insulin", "Batt."}, "T",
 };
 
 static const NsTexts NS_TEXTS_EN = {
@@ -333,6 +383,7 @@ static const NsTexts NS_TEXTS_EN = {
     "Change Wi-Fi: hold DOWN 3 s", "Done: press OK (or wait 10 min)",
     "Wi-Fi setup", "1. Connect to Wi-Fi \"Sticky-Setup\"", "   Password: %s",
     "2. Choose Wi-Fi (often opens by itself):", "3. Nightscout URL and token (optional):",
+    {"Cannula", "Sensor", "Insulin", "Battery"}, "d",
 };
 
 // Texts for the language selected in the web UI (default German if not set)
@@ -360,9 +411,9 @@ static inline const char *ns_trend_arrow(const char *dir) {
 // Chart of the last 3 hours, 40-400 mg/dL logarithmic (like Nightscout's log scale: low values
 // spread, high values compressed), dithered target range, bold line; values outside the scale
 // sit at the edge and get a triangle
-static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color ink) {
+static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color ink, int Y1) {
   using esphome::display::TextAlign;
-  const int X0 = 64, X1 = 780, Y0 = 255, Y1 = 412;
+  const int X0 = 64, X1 = 780, Y0 = 255;
   const float LN_MIN = logf(40.0f), LN_SPAN = logf(400.0f) - logf(40.0f);
   auto ym = [&](float mg) -> int {
     if (mg < 40) mg = 40;
@@ -402,6 +453,48 @@ static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color i
     px = x;
     py = y;
     pt = t;
+  }
+}
+
+// Row with the device ages between chart and footer, e.g. "Katheter 2T 4h  Sensor 8T  ...":
+// hours only below 3 days, items spread over the full width, inverted from Nightscout's warn level
+static inline void ns_draw_ages(esphome::display::Display &it, esphome::Color ink) {
+  using esphome::display::TextAlign;
+  const NsTexts &T = ns_texts();
+  const int BASE = 402, LEFT = 20, RIGHT = 780, PAD = 6;
+  uint32_t now = (uint32_t) (ns_now / 1000);
+  char txt[NS_AGES][32];
+  int w[NS_AGES], idx[NS_AGES], n = 0, total = 0;
+  for (int i = 0; i < NS_AGES; i++) {
+    if (ns_age_t[i] == 0) continue;
+    uint32_t hours = now > ns_age_t[i] ? (now - ns_age_t[i]) / 3600 : 0;
+    uint32_t days = hours / 24, h = hours % 24;
+    if (days == 0)
+      snprintf(txt[n], sizeof(txt[n]), "%s %uh", T.age_label[i], (unsigned) h);
+    else if (days < 3 && h > 0)
+      snprintf(txt[n], sizeof(txt[n]), "%s %u%s %uh", T.age_label[i], (unsigned) days, T.age_day, (unsigned) h);
+    else
+      snprintf(txt[n], sizeof(txt[n]), "%s %u%s", T.age_label[i], (unsigned) days, T.age_day);
+    int x1, y1, ww, hh;
+    it.get_text_bounds(0, BASE, txt[n], ns_ctx.f_ages, TextAlign::BASELINE_LEFT, &x1, &y1, &ww, &hh);
+    w[n] = ww;
+    idx[n] = i;
+    total += ww + 2 * PAD;
+    n++;
+  }
+  if (n == 0) return;
+  int gap = n > 1 ? (RIGHT - LEFT - total) / (n - 1) : 0;
+  if (gap < 0) gap = 0;
+  int x = LEFT + PAD;
+  for (int k = 0; k < n; k++) {
+    bool warn = ns_age_level[idx[k]] >= 1;
+    if (warn) {
+      int x1, y1, ww, hh;
+      it.get_text_bounds(x, BASE, txt[k], ns_ctx.f_ages, TextAlign::BASELINE_LEFT, &x1, &y1, &ww, &hh);
+      it.filled_rectangle(x - PAD, y1, w[k] + 2 * PAD, hh, ink);
+    }
+    it.print(x, BASE, ns_ctx.f_ages, warn ? esphome::display::COLOR_ON : ink, TextAlign::BASELINE_LEFT, txt[k]);
+    x += w[k] + 2 * PAD + gap;
   }
 }
 
@@ -478,7 +571,9 @@ static inline void ns_draw(esphome::display::Display &it) {
   }
 
   ns_draw_room(it, ink);
-  ns_draw_chart(it, ink);
+  bool ages = ns_ages_visible();
+  ns_draw_chart(it, ink, ages ? 360 : 412);   // the chart gives way to the ages row
+  if (ages) ns_draw_ages(it, ink);
 
   // footer: reading time on the left; battery warning, error or charge level on the right
   if (ns_ts > 0) {

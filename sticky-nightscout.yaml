@@ -52,6 +52,8 @@ esphome:
             ns_ctx.room_temp = id(room_temp);
             ns_ctx.room_hum = id(room_hum);
             ns_ctx.show_room = id(ns_show_room);
+            ns_ctx.show_ages = id(ns_show_ages);
+            ns_ctx.f_ages = id(font_ages);
             ns_apply_timezone();
             ns_ctx.ap_password = "${ap_password}";
             ns_power_pins_after_wake();
@@ -233,6 +235,25 @@ switch:
           then:
             - component.update: epaper_display
 
+  - platform: template
+    id: ns_show_ages
+    name: "Show ages (CAGE, SAGE, IAGE, BAGE)"   # cannula, sensor, insulin, battery age above the footer
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - lambda: ns_ages_tried = 0;   # fetch on the next cycle
+      - if:
+          condition:
+            lambda: return ns_setup || ns_button_wake;
+          then:
+            - component.update: epaper_display
+    on_turn_off:
+      - if:
+          condition:
+            lambda: return ns_setup || ns_button_wake;
+          then:
+            - component.update: epaper_display
+
 text_sensor:
   - platform: wifi_info
     ip_address:
@@ -395,6 +416,18 @@ script:
                       on_response:
                         then:
                           - lambda: ns_parse_history(response->status_code, body);
+            # device ages: hourly (about +1.5 % power), after a button wake and when switched on
+            - if:
+                condition:
+                  lambda: return ns_ages_due();
+                then:
+                  - http_request.get:
+                      url: !lambda return ns_url_for("/api/v2/properties/cage,sage,iage,bage");
+                      capture_response: true
+                      max_response_buffer_size: 8192
+                      on_response:
+                        then:
+                          - lambda: ns_parse_ages(response->status_code, body);
       - lambda: |-
           ns_check_battery();
           ns_handle_failure();
@@ -507,6 +540,10 @@ font:
     id: font_setup
     size: 30
     glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~ÄÖÜäöüß°'
+  - file: "gfonts://Inter@700"
+    id: font_ages
+    size: 26
+    glyphs: ' .0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÄÖÜäöüß'
   - file: "gfonts://Inter@700"
     id: font_small
     size: 22

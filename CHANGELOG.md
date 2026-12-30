@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Cannula, sensor, insulin and pump battery age (CAGE/SAGE/IAGE/BAGE) from Nightscout above the footer,
+  fetched hourly, inverted from Nightscout's warning level; switchable in the web UI (default on)
+
 ## [0.1.1] - 2026-12-11
 
 ### Changed

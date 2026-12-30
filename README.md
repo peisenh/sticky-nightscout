@@ -26,6 +26,8 @@ ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in betwe
   the measurement time is always shown so a frozen image is recognisable
 - Battery warning below 15 % charge (cell voltage as a safety net), charge level in the footer
 - Room temperature and humidity from the built-in SHT40 at the top right (can be switched off)
+- Cannula, sensor, insulin and pump battery age (Nightscout's CAGE/SAGE/IAGE/BAGE) above the footer,
+  highlighted from Nightscout's warning level (can be switched off)
 - Setup without a cable: Wi-Fi via captive portal, Nightscout URL and token via a small web UI
 - Power off with a long press
 - Display texts in English or German and the time zone, both selectable in the web UI
@@ -94,10 +96,15 @@ esphome upload sticky-nightscout.yaml --device <ip-of-the-sticky>
   Nightscout URL and token can be set at `http://192.168.4.1` as well. This also helps when the
   target Wi-Fi isolates clients and the web UI is not reachable there.
 - Display language (English/Deutsch) and time zone can be changed in the web UI at any time.
-- "Show temperature" switches the room temperature/humidity display on or off (default on).
-  Worn in a shirt pocket the sensor measures body heat rather than the room.
   The time zone list covers the common zones; zones with the same rules work the same
   (e.g. `Europe/Berlin` for Vienna, Paris or Rome). More can be added in `ns_logic.h`.
+- "Show temperature" switches the room temperature/humidity display on or off (default on).
+  Worn in a shirt pocket the sensor measures body heat rather than the room.
+- "Show ages (CAGE, SAGE, IAGE, BAGE)" switches the age row on or off (default on). The ages are
+  fetched hourly from `/api/v2/properties`; the Nightscout plugins `cage sage iage bage` must be in
+  `ENABLE`, missing ones are left out. An entry is shown inverted from Nightscout's warning level;
+  the thresholds are Nightscout settings (in hours, e.g. `SAGE_INFO`, `SAGE_WARN`, `SAGE_URGENT` –
+  the sensor defaults are meant for 7-day sensors). Without any of the plugins the row stays hidden.
 - Setup ends with OK, with the "Done (sleep)" button in the web UI, or after 10 minutes.
 
 Which values apply:
@@ -117,7 +124,7 @@ protected by digest authentication. The connection itself is plain HTTP.
 
 The chart covers the last 3 hours. After a cold start the history is loaded from Nightscout
 (up to 200 entries, thinned to ≥ 4.5 minute spacing, so 1-minute CGMs work as well). Gaps longer
-than 10 minutes are not connected.
+than 10 minutes are not connected. With the age row shown the chart is about a third lower.
 
 ## Power
 
@@ -125,6 +132,7 @@ than 10 minutes are not connected.
 - Battery life: about **15 days** per charge – measured about 48 mAh/day over 20 hours with a
   1-minute CGM and the 5-minute wake cycle (750 mAh cell). Pressing OK keeps the Sticky awake for
   3 minutes and costs extra.
+- Age row: one extra request per hour, about +1.5 %.
 - Note: the BQ27220 fuel gauge in the Sticky reports current and capacity in units of 0.1 mA / 0.1 mAh
   (750 mAh cell reads as 7500). The firmware converts this in its log output.
 
@@ -138,6 +146,7 @@ than 10 minutes are not connected.
   with a private CA set `ca_certificate_path` under `http_request:` (then only that CA is trusted);
   `verify_ssl: false` works for self-signed certificates but no longer protects token and values
   against a spoofed server.
+- The age row needs Nightscout's `/api/v2/properties`; not tested with Nocturne.
 
 ## Files
 
@@ -168,6 +177,8 @@ Nightscout-CGM-Anzeige für den Seeed reTerminal Sticky mit ESPHome: großer Wer
 Cloud-Dienst. Deep Sleep mit Weckung alle 5 Minuten, eine Akkuladung hält etwa 15 Tage. Einrichtung ohne Kabel: WLAN über den
 Access Point „Sticky-Setup“, Nightscout-URL und Token über die Weboberfläche (OK drücken, dann
 DOWN 3 s halten). Ausschalten: OK 5 s halten. Raumtemperatur und Luftfeuchte oben rechts (abschaltbar).
+Katheter-, Sensor-, Insulin- und Batteriealter (CAGE/SAGE/IAGE/BAGE) über der Fußzeile, ab der
+Warnstufe von Nightscout invertiert (abschaltbar).
 Anzeigesprache (Deutsch/Englisch) und Zeitzone
 sind in der Weboberfläche umschaltbar (Voreinstellung über `language:` und `timezone:` in den `substitutions`). **Kein Medizinprodukt, keine Alarme.**
 
