@@ -461,7 +461,7 @@ static inline void ns_draw_chart(esphome::display::Display &it, esphome::Color i
 static inline void ns_draw_ages(esphome::display::Display &it, esphome::Color ink) {
   using esphome::display::TextAlign;
   const NsTexts &T = ns_texts();
-  const int BASE = 402, LEFT = 20, RIGHT = 780, PAD = 6;
+  const int BASE = 396, LEFT = 20, RIGHT = 780, PAD = 6;
   uint32_t now = (uint32_t) (ns_now / 1000);
   char txt[NS_AGES][32];
   int w[NS_AGES], idx[NS_AGES], n = 0, total = 0;

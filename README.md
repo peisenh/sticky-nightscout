@@ -9,7 +9,7 @@ ESPHome firmware with deep sleep, **no Home Assistant, no cloud service in betwe
 
 ![sticky-nightscout on the reTerminal Sticky](docs/photo.jpg)
 
-*The real device (German texts, firmware before the room temperature display).*
+*The real device (German texts).*
 
 ## Features
 
